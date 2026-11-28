@@ -26,7 +26,7 @@ Instructions for AI agents in this repo. Backend-only: no frontend code. Where a
 ```bash
 bun run dev          # watch mode
 bun run start
-bun run build        # bun build --compile -> dist/server (mirrors the Dockerfile build stage)
+bun run build        # bun build --compile -> ./server at repo root (mirrors the Dockerfile build stage)
 bun run lint         # biome check
 bun run lint:fix
 bun run format

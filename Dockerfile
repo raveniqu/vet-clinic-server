@@ -19,7 +19,8 @@ COPY tsconfig.json ./
 COPY src ./src
 
 ENV NODE_ENV=production
-RUN bun build --compile --minify-whitespace --minify-syntax --outfile server src/index.ts
+# Compile flags live in package.json "build" — single source of truth, shared with local builds.
+RUN bun run build
 
 # ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
 # Runner stage
@@ -39,6 +40,7 @@ ENV NODE_ENV=production
 ENV PORT=3000
 EXPOSE 3000
 
+# the build script writes the binary to the workdir root (see package.json "build")
 COPY --from=build --chown=65532:65532 /app/server ./server
 
 CMD ["./server"]
