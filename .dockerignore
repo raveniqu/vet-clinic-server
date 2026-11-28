@@ -4,6 +4,7 @@
 
 # Node dependencies
 node_modules
+server
 
 # Build output
 out
