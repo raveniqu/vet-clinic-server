@@ -11,10 +11,8 @@ build
 dist
 
 # Local environment variables
-.env
-.env.local
-.env.docker
-.env.production
+# Catch-all so a future .env.* variant never leaks into the build context.
+.env*
 
 # Docker and editor files
 Dockerfile*
@@ -27,3 +25,17 @@ README.md
 Makefile
 helm-charts
 coverage*
+.DS_Store
+
+# Repo docs, tooling, and type config that never enter the image
+.agents
+.zcode
+.husky
+docs
+db
+AGENTS.md
+GLOSSARY.md
+biome.json
+skills-lock.json
+globals.d.ts
+reset.d.ts
