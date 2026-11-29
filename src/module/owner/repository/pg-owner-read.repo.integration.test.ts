@@ -282,14 +282,19 @@ describe("PgOwnerReadRepository (Postgres integration)", () => {
 					.where("type", "=", "BILLING")
 					.execute()
 
-				// Append consent history: MARKETING with identical consented_at (tie-broken by id DESC), APPOINTMENT with newer consented_at
-				const sameTime = "2026-11-29T00:00:00.000Z"
+				// Append consent history strictly newer than NOW():
+				// - MARKETING: identical consented_at (t1) -> higher id (true) wins tie-break
+				// - APPOINTMENT: t2 inserted before t1 with t2 > t1 -> newer consented_at (true) wins over higher id
+				const nowMs = Date.now()
+				const t1 = new Date(nowMs + 60_000).toISOString()
+				const t2 = new Date(nowMs + 120_000).toISOString()
 				await pg.db
 					.insertInto("owner_consents")
 					.values([
-						{ owner_id: ownerId, type: "MARKETING", is_granted: true, consented_at: sameTime },
-						{ owner_id: ownerId, type: "MARKETING", is_granted: false, consented_at: sameTime },
-						{ owner_id: ownerId, type: "APPOINTMENT", is_granted: true, consented_at: "2026-11-29T01:00:00.000Z" },
+						{ owner_id: ownerId, type: "MARKETING", is_granted: false, consented_at: t1 },
+						{ owner_id: ownerId, type: "MARKETING", is_granted: true, consented_at: t1 },
+						{ owner_id: ownerId, type: "APPOINTMENT", is_granted: true, consented_at: t2 },
+						{ owner_id: ownerId, type: "APPOINTMENT", is_granted: false, consented_at: t1 },
 					])
 					.execute()
 
@@ -311,7 +316,7 @@ describe("PgOwnerReadRepository (Postgres integration)", () => {
 					expect(owner.addresses.billing).toBeNull()
 					expect(owner.consents).toEqual({
 						privacyPolicy: true,
-						marketing: false,
+						marketing: true,
 						appointment: true,
 						media: false,
 						research: false,
