@@ -4,13 +4,16 @@ import type { DB } from "src/shared/db/generated/db"
 import { KyselyUnitOfWork } from "src/shared/db/kysely-uow"
 import { AesGcmTaxIdCipher } from "./aes-gcm-tax-id-cipher"
 import type { OwnerUnitOfWorkRepos } from "./domain/owner.repo"
+import { PgOwnerReadRepository } from "./repository/pg-owner-read.repo"
 import { PgOwnerRepository } from "./repository/pg-owner.repo"
 import { PgRunningNumberSequenceRepository } from "./repository/pg-running-number-sequence.repo"
 import { type OwnerRoutes, createOwnerRoutes } from "./routes"
 import { type Clock, RegisterOwnerService } from "./use-case/command/register-owner/register-owner.service"
+import { GetOwnerByIdService } from "./use-case/query/get-owner-by-id/get-owner-by-id.service"
 
 export type OwnerModuleDeps = {
 	readonly rwDb: Kysely<DB>
+	readonly roDb: Kysely<DB>
 	readonly clock: Clock
 	readonly taxIdEncryptionKey: Uint8Array
 	readonly taxIdHmacKey: Uint8Array
@@ -26,7 +29,12 @@ export function createOwnerModule(deps: OwnerModuleDeps) {
 		hmacKey: deps.taxIdHmacKey,
 	})
 	const registerOwnerService = new RegisterOwnerService(uow, deps.clock, taxIdCipher)
-	const routes = createOwnerRoutes({ registerOwnerService: registerOwnerService })
+	const ownerReadRepo = new PgOwnerReadRepository(deps.roDb)
+	const getOwnerByIdService = new GetOwnerByIdService(ownerReadRepo, taxIdCipher)
+	const routes = createOwnerRoutes({
+		registerOwnerService: registerOwnerService,
+		getOwnerByIdService: getOwnerByIdService,
+	})
 
 	return { routes: routes }
 }

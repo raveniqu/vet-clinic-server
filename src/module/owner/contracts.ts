@@ -90,3 +90,82 @@ export const RegisterOwnerResponseSchema = t.Object(
 
 export type RegisterOwnerBody = typeof RegisterOwnerBodySchema.static
 export type RegisterOwnerResponse = typeof RegisterOwnerResponseSchema.static
+
+export const GetOwnerParamsSchema = t.Object({
+	id: t.String(),
+})
+
+const OwnerProfileAddressSchema = t.Object(
+	{
+		id: t.Integer({ minimum: 1 }),
+		is_default: t.Boolean(),
+		address_line: t.String(),
+		subdistrict: t.String(),
+		district: t.String(),
+		province: t.String(),
+		postal_code: t.String(),
+	},
+	{ additionalProperties: false }
+)
+
+const OwnerProfileAddressesSchema = t.Object(
+	{
+		residential: t.Nullable(OwnerProfileAddressSchema),
+		billing: t.Nullable(OwnerProfileAddressSchema),
+	},
+	{ additionalProperties: false }
+)
+
+const OwnerConsentsResponseSchema = t.Object(
+	{
+		privacy_policy: t.Boolean(),
+		marketing: t.Boolean(),
+		appointment: t.Boolean(),
+		media: t.Boolean(),
+		research: t.Boolean(),
+	},
+	{ additionalProperties: false }
+)
+
+const ownerProfileCommonFields = {
+	id: t.Integer({ minimum: 1 }),
+	owner_code: t.String(),
+	first_name: t.String(),
+	tax_id: t.String(),
+	phone_no: t.String(),
+	email: t.Nullable(t.String()),
+	line_id: t.Nullable(t.String()),
+	acquisition_channel: AcquisitionChannelSchema,
+	addresses: OwnerProfileAddressesSchema,
+	consents: OwnerConsentsResponseSchema,
+	created_at: t.String(),
+	updated_at: t.String(),
+}
+
+export const GetOwnerIndividualResponseSchema = t.Object(
+	{
+		...ownerProfileCommonFields,
+		type: t.Literal("INDIVIDUAL"),
+		prefix: t.Union([t.Literal("MR"), t.Literal("MRS"), t.Literal("MS")]),
+		last_name: t.Nullable(t.String()),
+		date_of_birth: t.Nullable(t.String()),
+		gender: t.Nullable(t.Union([t.Literal("MALE"), t.Literal("FEMALE"), t.Literal("OTHER")])),
+	},
+	{ additionalProperties: false }
+)
+
+export const GetOwnerJuristicResponseSchema = t.Object(
+	{
+		...ownerProfileCommonFields,
+		type: t.Literal("JURISTIC"),
+		prefix: t.Union([t.Literal("COMMERCIAL"), t.Literal("NON_PROFIT"), t.Literal("OTHER")]),
+		last_name: t.Null(),
+		date_of_birth: t.Null(),
+		gender: t.Null(),
+	},
+	{ additionalProperties: false }
+)
+
+export const GetOwnerResponseSchema = t.Union([GetOwnerIndividualResponseSchema, GetOwnerJuristicResponseSchema])
+
+export type GetOwnerResponse = typeof GetOwnerResponseSchema.static
