@@ -1,0 +1,274 @@
+import type { Kysely } from "kysely"
+import { type Result, ResultAsync, err, errAsync, ok, okAsync } from "neverthrow"
+
+import { RequestAbortedError, UnexpectedError, mapPgError } from "src/core/errors"
+import type { RequestContext } from "src/core/request-context"
+import type { AcquisitionChannel, IndividualOwnerPrefix, JuristicOwnerPrefix, OwnerGender } from "src/module/owner/domain/owner.domain"
+import type {
+	OwnerProfileAddressRecord,
+	OwnerProfileAddressesRecord,
+	OwnerProfileConsentsRecord,
+	OwnerProfileRecord,
+	OwnerReadRepository,
+} from "src/module/owner/use-case/query/owner-read.repo"
+import type { DB } from "src/shared/db/generated/db"
+import { parseSafePositiveInt8 } from "./pg-int8"
+
+const INDIVIDUAL_PREFIXES = new Set<string>(["MR", "MRS", "MS"])
+const JURISTIC_PREFIXES = new Set<string>(["COMMERCIAL", "NON_PROFIT", "OTHER"])
+const GENDERS = new Set<string>(["MALE", "FEMALE", "OTHER"])
+const ACQUISITION_CHANNELS = new Set<string>(["WALK_IN", "LINE_OA", "WEB_PORTAL", "REFERRAL", "SOCIAL_MEDIA", "CAMPAIGN"])
+
+function isIndividualPrefix(value: string): value is IndividualOwnerPrefix {
+	return INDIVIDUAL_PREFIXES.has(value)
+}
+
+function isJuristicPrefix(value: string): value is JuristicOwnerPrefix {
+	return JURISTIC_PREFIXES.has(value)
+}
+
+function isOwnerGender(value: string): value is OwnerGender {
+	return GENDERS.has(value)
+}
+
+function isAcquisitionChannel(value: string): value is AcquisitionChannel {
+	return ACQUISITION_CHANNELS.has(value)
+}
+
+function mapOwnerReadError(error: unknown, signal: AbortSignal): RequestAbortedError | UnexpectedError {
+	if (signal.aborted) {
+		return new RequestAbortedError("Request aborted", error)
+	}
+	const mapped = mapPgError(error)
+	return mapped instanceof UnexpectedError ? mapped : new UnexpectedError(mapped.message, error)
+}
+
+type AddressRow = {
+	readonly id: string
+	readonly type: string
+	readonly is_default: boolean
+	readonly address_line: string
+	readonly subdistrict: string
+	readonly district: string
+	readonly province: string
+	readonly postal_code: string
+}
+
+function mapAddresses(rows: readonly AddressRow[]): ResultAsync<OwnerProfileAddressesRecord, UnexpectedError> {
+	let residential: OwnerProfileAddressRecord | null = null
+	let billing: OwnerProfileAddressRecord | null = null
+
+	for (const row of rows) {
+		const idResult = parseSafePositiveInt8(row.id, "owner_addresses.id")
+		if (idResult.isErr()) {
+			return errAsync(idResult.error)
+		}
+
+		const mapped: OwnerProfileAddressRecord = {
+			id: idResult.value,
+			isDefault: row.is_default,
+			addressLine: row.address_line,
+			subdistrict: row.subdistrict,
+			district: row.district,
+			province: row.province,
+			postalCode: row.postal_code,
+		}
+
+		if (row.type === "RESIDENTIAL") {
+			residential = mapped
+		} else if (row.type === "BILLING") {
+			billing = mapped
+		} else {
+			return errAsync(new UnexpectedError(`Unexpected owner_addresses.type: ${row.type}`, row.type))
+		}
+	}
+
+	return okAsync({ residential: residential, billing: billing })
+}
+
+type ConsentRow = {
+	readonly type: string
+	readonly is_granted: boolean
+}
+
+function mapConsents(rows: readonly ConsentRow[]): Result<OwnerProfileConsentsRecord, UnexpectedError> {
+	let privacyPolicy = false
+	let marketing = false
+	let appointment = false
+	let media = false
+	let research = false
+
+	for (const row of rows) {
+		switch (row.type) {
+			case "PRIVACY_POLICY":
+				privacyPolicy = row.is_granted
+				break
+			case "MARKETING":
+				marketing = row.is_granted
+				break
+			case "APPOINTMENT":
+				appointment = row.is_granted
+				break
+			case "MEDIA":
+				media = row.is_granted
+				break
+			case "RESEARCH":
+				research = row.is_granted
+				break
+			default:
+				return err(new UnexpectedError(`Unexpected owner_consents.type: ${row.type}`, row.type))
+		}
+	}
+
+	return ok({
+		privacyPolicy: privacyPolicy,
+		marketing: marketing,
+		appointment: appointment,
+		media: media,
+		research: research,
+	})
+}
+
+export class PgOwnerReadRepository implements OwnerReadRepository {
+	private readonly roDb: Kysely<DB>
+
+	constructor(roDb: Kysely<DB>) {
+		this.roDb = roDb
+	}
+
+	findActiveById(ctx: RequestContext, ownerId: number): ResultAsync<OwnerProfileRecord | null, RequestAbortedError | UnexpectedError> {
+		if (ctx.signal.aborted) {
+			return errAsync(new RequestAbortedError("Request aborted", ctx.signal.reason))
+		}
+
+		const idText = String(ownerId)
+		const mapError = (error: unknown) => mapOwnerReadError(error, ctx.signal)
+
+		const ownerQuery = this.roDb
+			.selectFrom("owners")
+			.select([
+				"id",
+				"code",
+				"type",
+				"prefix",
+				"first_name",
+				"last_name",
+				"tax_id",
+				"date_of_birth",
+				"gender",
+				"phone_no",
+				"email",
+				"line_id",
+				"acquisition_channel",
+				"created_at",
+				"updated_at",
+			])
+			.where("id", "=", idText)
+			.where("deleted_at", "is", null)
+			.executeTakeFirst({ signal: ctx.signal })
+
+		return ResultAsync.fromPromise(ownerQuery, mapError)
+			.andThen((ownerRow) => {
+				if (ownerRow === undefined) {
+					return okAsync(null)
+				}
+
+				const parsedOwnerId = parseSafePositiveInt8(ownerRow.id, "owners.id")
+				if (parsedOwnerId.isErr()) {
+					return errAsync(parsedOwnerId.error)
+				}
+
+				if (!isAcquisitionChannel(ownerRow.acquisition_channel)) {
+					return errAsync(new UnexpectedError(`Unexpected owners.acquisition_channel: ${ownerRow.acquisition_channel}`, ownerRow.acquisition_channel))
+				}
+				const acquisitionChannel = ownerRow.acquisition_channel
+
+				const addressesQuery = this.roDb
+					.selectFrom("owner_addresses")
+					.select(["id", "type", "is_default", "address_line", "subdistrict", "district", "province", "postal_code"])
+					.where("owner_id", "=", idText)
+					.where("deleted_at", "is", null)
+					.execute({ signal: ctx.signal })
+
+				return ResultAsync.fromPromise(addressesQuery, mapError)
+					.andThen(mapAddresses)
+					.map((addresses) => ({
+						ownerRow: ownerRow,
+						parsedOwnerId: parsedOwnerId.value,
+						acquisitionChannel: acquisitionChannel,
+						addresses: addresses,
+					}))
+			})
+			.andThen((state) => {
+				if (state === null) {
+					return okAsync(null)
+				}
+
+				const consentsQuery = this.roDb
+					.selectFrom("owner_consents")
+					.select(["type", "is_granted"])
+					.distinctOn("type")
+					.where("owner_id", "=", idText)
+					.orderBy("type", "asc")
+					.orderBy("consented_at", "desc")
+					.orderBy("id", "desc")
+					.execute({ signal: ctx.signal })
+
+				return ResultAsync.fromPromise(consentsQuery, mapError).andThen((consentRows) => {
+					const { ownerRow, parsedOwnerId, acquisitionChannel, addresses } = state
+					const consentsResult = mapConsents(consentRows)
+					if (consentsResult.isErr()) {
+						return errAsync(consentsResult.error)
+					}
+
+					const base = {
+						id: parsedOwnerId,
+						ownerCode: ownerRow.code,
+						firstName: ownerRow.first_name,
+						taxId: ownerRow.tax_id,
+						phoneNo: ownerRow.phone_no,
+						email: ownerRow.email,
+						lineId: ownerRow.line_id,
+						acquisitionChannel: acquisitionChannel,
+						addresses: addresses,
+						consents: consentsResult.value,
+						createdAt: ownerRow.created_at.toISOString(),
+						updatedAt: ownerRow.updated_at.toISOString(),
+					}
+
+					if (ownerRow.type === "INDIVIDUAL") {
+						if (!isIndividualPrefix(ownerRow.prefix)) {
+							return errAsync(new UnexpectedError(`Unexpected INDIVIDUAL owners.prefix: ${ownerRow.prefix}`, ownerRow.prefix))
+						}
+						if (ownerRow.gender !== null && !isOwnerGender(ownerRow.gender)) {
+							return errAsync(new UnexpectedError(`Unexpected owners.gender: ${ownerRow.gender}`, ownerRow.gender))
+						}
+						return okAsync<OwnerProfileRecord>({
+							...base,
+							type: "INDIVIDUAL",
+							prefix: ownerRow.prefix,
+							lastName: ownerRow.last_name,
+							dateOfBirth: ownerRow.date_of_birth === null ? null : ownerRow.date_of_birth.toISOString().slice(0, 10),
+							gender: ownerRow.gender,
+						})
+					}
+
+					if (ownerRow.type === "JURISTIC") {
+						if (!isJuristicPrefix(ownerRow.prefix)) {
+							return errAsync(new UnexpectedError(`Unexpected JURISTIC owners.prefix: ${ownerRow.prefix}`, ownerRow.prefix))
+						}
+						return okAsync<OwnerProfileRecord>({
+							...base,
+							type: "JURISTIC",
+							prefix: ownerRow.prefix,
+							lastName: null,
+							dateOfBirth: null,
+							gender: null,
+						})
+					}
+
+					return errAsync(new UnexpectedError(`Unexpected owners.type: ${ownerRow.type}`, ownerRow.type))
+				})
+			})
+	}
+}

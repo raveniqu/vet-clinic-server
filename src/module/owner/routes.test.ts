@@ -4,7 +4,7 @@ import { type LogRecord, configure, reset } from "@logtape/logtape"
 import { type Result, err, ok, okAsync } from "neverthrow"
 
 import { createApp } from "src/app"
-import { ConflictError, UnexpectedError } from "src/core/errors"
+import { ConflictError, NotFoundError, UnexpectedError } from "src/core/errors"
 import type { RequestContext } from "src/core/request-context"
 import type { UnitOfWork } from "src/core/unit-of-work"
 import type { ErrorResponseBody } from "src/shared/http/error-plugin"
@@ -12,6 +12,8 @@ import type { OwnerUnitOfWorkRepos } from "./domain/owner.repo"
 import type { TaxIdCipher } from "./domain/tax-id-cipher"
 import { createOwnerRoutes } from "./routes"
 import { type RegisterOwnerRequest, type RegisterOwnerResult, RegisterOwnerService, type RegisterOwnerUseCase } from "./use-case/command/register-owner/register-owner.service"
+import { type GetOwnerByIdRequest, type GetOwnerByIdResult, GetOwnerByIdService, type GetOwnerByIdUseCase } from "./use-case/query/get-owner-by-id/get-owner-by-id.service"
+import type { OwnerReadRepository } from "./use-case/query/owner-read.repo"
 
 function makeValidJuristicPayload() {
 	return {
@@ -78,11 +80,37 @@ function makeValidIndividualPayload() {
 	}
 }
 
+const unusedGetOwnerService: GetOwnerByIdUseCase = {
+	async execute() {
+		return err(new NotFoundError("Owner not found."))
+	},
+}
+
+const unusedRegisterOwnerService: RegisterOwnerUseCase = {
+	async execute() {
+		return ok({ id: 1 })
+	},
+}
+
 function createFakeApp(service: RegisterOwnerUseCase) {
 	return createApp({
 		nodeEnv: "development",
 		corsOrigins: [],
-		ownerRoutes: createOwnerRoutes({ registerOwnerService: service }),
+		ownerRoutes: createOwnerRoutes({
+			registerOwnerService: service,
+			getOwnerByIdService: unusedGetOwnerService,
+		}),
+	})
+}
+
+function createGetOwnerFakeApp(service: GetOwnerByIdUseCase) {
+	return createApp({
+		nodeEnv: "development",
+		corsOrigins: [],
+		ownerRoutes: createOwnerRoutes({
+			registerOwnerService: unusedRegisterOwnerService,
+			getOwnerByIdService: service,
+		}),
 	})
 }
 
@@ -104,6 +132,15 @@ function createInMemoryServiceApp() {
 	}
 	const service = new RegisterOwnerService(uow, { now: () => new Date("2026-11-28T10:00:00.000Z") }, fakeCipher)
 	return { app: createFakeApp(service), getUowRuns: () => uowRuns }
+}
+
+function getOwner(app: ReturnType<typeof createApp>, rawId: string, signal?: AbortSignal) {
+	return app.handle(
+		new Request(`http://localhost/api/v1/owners/${rawId}`, {
+			method: "GET",
+			signal: signal,
+		})
+	)
 }
 
 function postOwners(app: ReturnType<typeof createApp>, body: unknown, signal?: AbortSignal) {
@@ -386,6 +423,341 @@ describe("POST /api/v1/owners", () => {
 				expect(records).toHaveLength(1)
 				expect(records[0]?.level).toBe("warning")
 				expect(JSON.stringify(records[0])).not.toContain("0215568005093")
+			} finally {
+				await reset()
+			}
+		})
+	})
+})
+
+describe("GET /api/v1/owners/:id", () => {
+	function makeIndividualResult(): GetOwnerByIdResult {
+		return {
+			id: 1,
+			ownerCode: "OWN-20261120-0001",
+			type: "INDIVIDUAL",
+			prefix: "MR",
+			firstName: "เอกนิติ",
+			lastName: "เลี้ยงหมา",
+			taxId: "8627480061811",
+			dateOfBirth: "1990-05-15",
+			gender: "MALE",
+			phoneNo: "0921874669",
+			email: "qatest001@example.com",
+			lineId: "a.line",
+			acquisitionChannel: "WALK_IN",
+			addresses: {
+				residential: {
+					id: 1,
+					isDefault: true,
+					addressLine: "88/12 ซอยสุขุมวิท 55",
+					subdistrict: "คลองตันเหนือ",
+					district: "วัฒนา",
+					province: "กรุงเทพมหานคร",
+					postalCode: "10110",
+				},
+				billing: {
+					id: 2,
+					isDefault: false,
+					addressLine: "45/3 ถนนลาดพร้าว ซอย 15",
+					subdistrict: "จอมพล",
+					district: "จตุจักร",
+					province: "กรุงเทพมหานคร",
+					postalCode: "10900",
+				},
+			},
+			consents: {
+				privacyPolicy: true,
+				marketing: true,
+				appointment: false,
+				media: false,
+				research: false,
+			},
+			createdAt: "2025-11-20T12:10:25.000Z",
+			updatedAt: "2025-11-20T12:10:25.000Z",
+		}
+	}
+
+	function makeJuristicResult(): GetOwnerByIdResult {
+		return {
+			id: 2,
+			ownerCode: "OWN-20261120-0004",
+			type: "JURISTIC",
+			prefix: "COMMERCIAL",
+			firstName: "บริษัท สยามเพ็ท จำกัด",
+			lastName: null,
+			taxId: "0215568005093",
+			dateOfBirth: null,
+			gender: null,
+			phoneNo: "0870957124",
+			email: "qatest004@example.com",
+			lineId: "c.line",
+			acquisitionChannel: "REFERRAL",
+			addresses: {
+				residential: {
+					id: 4,
+					isDefault: true,
+					addressLine: "999/999 ซอยทดสอบ 99",
+					subdistrict: "คลองตันเหนือ",
+					district: "วัฒนา",
+					province: "กรุงเทพมหานคร",
+					postalCode: "10110",
+				},
+				billing: null,
+			},
+			consents: {
+				privacyPolicy: true,
+				marketing: true,
+				appointment: false,
+				media: false,
+				research: false,
+			},
+			createdAt: "2025-11-20T12:10:25.000Z",
+			updatedAt: "2025-11-20T12:10:25.000Z",
+		}
+	}
+
+	describe("Happy cases", () => {
+		test("returns 200 OK with discriminated INDIVIDUAL profile, security headers, and no tax_id_hash or deleted_at", async () => {
+			const capturedRequests: GetOwnerByIdRequest[] = []
+			const app = createGetOwnerFakeApp({
+				async execute(_ctx: RequestContext, req: GetOwnerByIdRequest) {
+					capturedRequests.push(req)
+					return ok(makeIndividualResult())
+				},
+			})
+
+			const response = await getOwner(app, "1")
+
+			expect(response.status).toBe(200)
+			expect(response.headers.get("x-content-type-options")).toBe("nosniff")
+			expect(response.headers.get("cache-control")).toBe("no-store")
+			expect(capturedRequests).toEqual([{ ownerId: 1 }])
+			const json = (await response.json()) as Record<string, unknown>
+			expect(json).toEqual({
+				id: 1,
+				owner_code: "OWN-20261120-0001",
+				type: "INDIVIDUAL",
+				prefix: "MR",
+				first_name: "เอกนิติ",
+				last_name: "เลี้ยงหมา",
+				tax_id: "8627480061811",
+				date_of_birth: "1990-05-15",
+				gender: "MALE",
+				phone_no: "0921874669",
+				email: "qatest001@example.com",
+				line_id: "a.line",
+				acquisition_channel: "WALK_IN",
+				addresses: {
+					residential: {
+						id: 1,
+						is_default: true,
+						address_line: "88/12 ซอยสุขุมวิท 55",
+						subdistrict: "คลองตันเหนือ",
+						district: "วัฒนา",
+						province: "กรุงเทพมหานคร",
+						postal_code: "10110",
+					},
+					billing: {
+						id: 2,
+						is_default: false,
+						address_line: "45/3 ถนนลาดพร้าว ซอย 15",
+						subdistrict: "จอมพล",
+						district: "จตุจักร",
+						province: "กรุงเทพมหานคร",
+						postal_code: "10900",
+					},
+				},
+				consents: {
+					privacy_policy: true,
+					marketing: true,
+					appointment: false,
+					media: false,
+					research: false,
+				},
+				created_at: "2025-11-20T12:10:25.000Z",
+				updated_at: "2025-11-20T12:10:25.000Z",
+			})
+			expect("tax_id_hash" in json).toBe(false)
+			expect("deleted_at" in json).toBe(false)
+		})
+
+		test("returns 200 OK with discriminated JURISTIC profile and null personal/billing fields", async () => {
+			const app = createGetOwnerFakeApp({
+				async execute() {
+					return ok(makeJuristicResult())
+				},
+			})
+
+			const response = await getOwner(app, "2")
+
+			expect(response.status).toBe(200)
+			expect(response.headers.get("x-content-type-options")).toBe("nosniff")
+			expect(response.headers.get("cache-control")).toBe("no-store")
+			expect(await response.json()).toEqual({
+				id: 2,
+				owner_code: "OWN-20261120-0004",
+				type: "JURISTIC",
+				prefix: "COMMERCIAL",
+				first_name: "บริษัท สยามเพ็ท จำกัด",
+				last_name: null,
+				tax_id: "0215568005093",
+				date_of_birth: null,
+				gender: null,
+				phone_no: "0870957124",
+				email: "qatest004@example.com",
+				line_id: "c.line",
+				acquisition_channel: "REFERRAL",
+				addresses: {
+					residential: {
+						id: 4,
+						is_default: true,
+						address_line: "999/999 ซอยทดสอบ 99",
+						subdistrict: "คลองตันเหนือ",
+						district: "วัฒนา",
+						province: "กรุงเทพมหานคร",
+						postal_code: "10110",
+					},
+					billing: null,
+				},
+				consents: {
+					privacy_policy: true,
+					marketing: true,
+					appointment: false,
+					media: false,
+					research: false,
+				},
+				created_at: "2025-11-20T12:10:25.000Z",
+				updated_at: "2025-11-20T12:10:25.000Z",
+			})
+		})
+
+		test("accepts Number.MAX_SAFE_INTEGER as valid canonical owner id", async () => {
+			const capturedIds: number[] = []
+			const app = createGetOwnerFakeApp({
+				async execute(_ctx: RequestContext, req: GetOwnerByIdRequest) {
+					capturedIds.push(req.ownerId)
+					return err(new NotFoundError("Owner not found."))
+				},
+			})
+
+			const response = await getOwner(app, String(Number.MAX_SAFE_INTEGER))
+
+			expect(response.status).toBe(404)
+			expect(capturedIds).toEqual([Number.MAX_SAFE_INTEGER])
+		})
+	})
+
+	describe("Unhappy cases", () => {
+		test("returns 400 Invalid owner id. before calling query service for non-canonical, non-positive, non-integer, or overflowing ids", async () => {
+			let serviceCalls = 0
+			const app = createGetOwnerFakeApp({
+				async execute() {
+					serviceCalls += 1
+					return err(new NotFoundError("Owner not found."))
+				},
+			})
+
+			for (const badId of ["0", "-1", "01", "1.5", "abc", "+1", "1%20", "9007199254740992"]) {
+				const response = await getOwner(app, badId)
+				expect(response.status).toBe(400)
+				expect(response.headers.get("x-content-type-options")).toBe("nosniff")
+				expect(response.headers.get("cache-control")).toBe("no-store")
+				expect(await response.json()).toEqual({ error_message: "Invalid owner id." })
+			}
+			expect(serviceCalls).toBe(0)
+		})
+
+		test("returns 404 Owner not found. with security headers when owner is missing or soft-deleted", async () => {
+			const app = createGetOwnerFakeApp({
+				async execute() {
+					return err(new NotFoundError("Owner not found."))
+				},
+			})
+
+			const response = await getOwner(app, "999")
+
+			expect(response.status).toBe(404)
+			expect(response.headers.get("x-content-type-options")).toBe("nosniff")
+			expect(response.headers.get("cache-control")).toBe("no-store")
+			expect(await response.json()).toEqual({ error_message: "Owner not found." })
+		})
+	})
+
+	describe("Exception cases", () => {
+		test("returns 500 Internal Server Error without leaking details and logs without PII", async () => {
+			const records: LogRecord[] = []
+			await configure({
+				reset: true,
+				contextLocalStorage: new AsyncLocalStorage(),
+				sinks: {
+					test: (record: LogRecord) => {
+						records.push(record)
+					},
+				},
+				loggers: [{ category: ["app", "owner"], lowestLevel: "error", sinks: ["test"] }],
+			})
+
+			try {
+				const app = createGetOwnerFakeApp({
+					async execute() {
+						return err(new UnexpectedError("Failed to decrypt tax_id", new Error("auth tag mismatch")))
+					},
+				})
+
+				const response = await getOwner(app, "1")
+
+				expect(response.status).toBe(500)
+				expect(response.headers.get("x-content-type-options")).toBe("nosniff")
+				expect(response.headers.get("cache-control")).toBe("no-store")
+				expect(await response.json()).toEqual({ error_message: "Internal Server Error" })
+				expect(records).toHaveLength(1)
+				expect(JSON.stringify(records[0])).not.toContain("8627480061811")
+			} finally {
+				await reset()
+			}
+		})
+
+		test("returns 499 Client disconnected before querying read repository when Request signal is aborted", async () => {
+			const records: LogRecord[] = []
+			await configure({
+				reset: true,
+				contextLocalStorage: new AsyncLocalStorage(),
+				sinks: {
+					test: (record: LogRecord) => {
+						records.push(record)
+					},
+				},
+				loggers: [{ category: ["app", "owner"], lowestLevel: "warning", sinks: ["test"] }],
+			})
+
+			try {
+				let repoCalls = 0
+				const fakeRepo: OwnerReadRepository = {
+					findActiveById() {
+						repoCalls += 1
+						return okAsync(null)
+					},
+				}
+				const fakeCipher: TaxIdCipher = {
+					encrypt: () => ok("v1:unused"),
+					decrypt: (v: string) => ok(v),
+					hash: () => ok("0".repeat(64)),
+				}
+				const service = new GetOwnerByIdService(fakeRepo, fakeCipher)
+				const app = createGetOwnerFakeApp(service)
+				const controller = new AbortController()
+				controller.abort("client closed")
+
+				const response = await getOwner(app, "1", controller.signal)
+
+				expect(response.status).toBe(499)
+				expect(response.headers.get("x-content-type-options")).toBe("nosniff")
+				expect(response.headers.get("cache-control")).toBe("no-store")
+				expect(await response.json()).toEqual({ error_message: "Client disconnected" })
+				expect(repoCalls).toBe(0)
+				expect(records).toHaveLength(1)
+				expect(records[0]?.level).toBe("warning")
 			} finally {
 				await reset()
 			}
