@@ -7,16 +7,17 @@ import { ConflictError, DomainValidationError, NotFoundError, RequestAbortedErro
 import { newAuthPlugin } from "src/shared/http/auth-plugin"
 import type { ErrorResponseBody } from "src/shared/http/error-plugin"
 import {
-	GetOwnerParamsSchema,
 	type GetOwnerResponse,
 	type ListOwnerItem,
 	type ListOwnersQuery,
 	ListOwnersQuerySchema,
 	type ListOwnersResponse,
+	OwnerIdParamsSchema,
 	type RegisterOwnerBody,
 	RegisterOwnerBodySchema,
 	type RegisterOwnerResponse,
 } from "./contracts"
+import type { DeleteOwnerUseCase } from "./use-case/command/delete-owner/delete-owner.service"
 import type { RegisterOwnerRequest, RegisterOwnerUseCase } from "./use-case/command/register-owner/register-owner.service"
 import type { GetOwnerByIdResult, GetOwnerByIdUseCase } from "./use-case/query/get-owner-by-id/get-owner-by-id.service"
 import type { ListOwnersRequest, ListOwnersResult, ListOwnersUseCase } from "./use-case/query/list-owners/list-owners.service"
@@ -24,6 +25,7 @@ import type { OwnerListItemRecord, OwnerProfileAddressRecord, OwnerProfileConsen
 
 type OwnerRoutesDeps = {
 	readonly registerOwnerService: RegisterOwnerUseCase
+	readonly deleteOwnerService: DeleteOwnerUseCase
 	readonly getOwnerByIdService: GetOwnerByIdUseCase
 	readonly listOwnersService: ListOwnersUseCase
 }
@@ -308,22 +310,24 @@ function toRegisterOwnerRequest(body: RegisterOwnerBody): RegisterOwnerRequest {
 	}
 }
 
-function handleAbortOrUnexpected(
-	error: { readonly code: string; readonly message: string },
-	action: "register" | "retrieve" | "list",
-	set: { status?: number | string }
-): ErrorResponseBody {
+type OwnerRouteAction = "register" | "retrieve" | "list" | "delete"
+
+const ACTION_LOG_MESSAGES: Record<OwnerRouteAction, { readonly abort: string; readonly fail: string }> = {
+	register: { abort: "Owner registration aborted by client", fail: "Failed to register owner: {reason}" },
+	retrieve: { abort: "Owner retrieval aborted by client", fail: "Failed to retrieve owner: {reason}" },
+	list: { abort: "Owner listing aborted by client", fail: "Failed to list owners: {reason}" },
+	delete: { abort: "Owner deletion aborted by client", fail: "Failed to delete owner: {reason}" },
+}
+
+function handleAbortOrUnexpected(error: { readonly code: string; readonly message: string }, action: OwnerRouteAction, set: { status?: number | string }): ErrorResponseBody {
+	const messages = ACTION_LOG_MESSAGES[action]
 	if (error instanceof RequestAbortedError) {
-		const abortMessage =
-			action === "register" ? "Owner registration aborted by client" : action === "retrieve" ? "Owner retrieval aborted by client" : "Owner listing aborted by client"
-		logger.warn(abortMessage)
+		logger.warn(messages.abort)
 		set.status = 499
 		return { error_message: "Client disconnected" }
 	}
 
-	const failTemplate =
-		action === "register" ? "Failed to register owner: {reason}" : action === "retrieve" ? "Failed to retrieve owner: {reason}" : "Failed to list owners: {reason}"
-	logger.error(failTemplate, {
+	logger.error(messages.fail, {
 		errorCode: error.code,
 		reason: error.message,
 	})
@@ -406,7 +410,28 @@ export function createOwnerRoutes(deps: OwnerRoutesDeps) {
 					}
 				)
 			},
-			{ params: GetOwnerParamsSchema }
+			{ params: OwnerIdParamsSchema }
+		)
+		.delete(
+			"/api/v1/owners/:id",
+			async ({ params, set, ctx }): Promise<ErrorResponseBody | undefined> => {
+				const ownerId = parseCanonicalPositiveInt(params.id)
+				if (ownerId === null) {
+					set.status = 400
+					return { error_message: "Invalid owner id." }
+				}
+
+				const result = await deps.deleteOwnerService.execute(ctx, { ownerId: ownerId })
+
+				return result.match<ErrorResponseBody | undefined>(
+					() => {
+						set.status = 204
+						return undefined
+					},
+					(error) => handleAbortOrUnexpected(error, "delete", set)
+				)
+			},
+			{ params: OwnerIdParamsSchema }
 		)
 }
 

@@ -127,6 +127,9 @@ function createFakeDeps(options: {
 			state.createdOwnerCode = ownerCode
 			return options.createOwnerResult ?? okAsync(42)
 		},
+		softDeleteActive() {
+			return okAsync(false)
+		},
 	}
 
 	const uow: UnitOfWork<OwnerUnitOfWorkRepos> = {
