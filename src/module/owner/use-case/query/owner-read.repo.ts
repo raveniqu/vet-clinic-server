@@ -60,6 +60,63 @@ export type JuristicOwnerProfileRecord = OwnerProfileBaseRecord & {
 
 export type OwnerProfileRecord = IndividualOwnerProfileRecord | JuristicOwnerProfileRecord
 
+export type OwnerSort = "created_at:desc" | "created_at:asc"
+
+export type OwnerListDefaultAddressRecord = {
+	readonly id: number
+	readonly addressLine: string
+	readonly subdistrict: string
+	readonly district: string
+	readonly province: string
+	readonly postalCode: string
+}
+
+type OwnerListItemBaseRecord = {
+	readonly id: number
+	readonly ownerCode: string
+	readonly firstName: string
+	readonly phoneNo: string
+	readonly lineId: string | null
+	readonly email: string | null
+	readonly taxId: string
+	readonly acquisitionChannel: AcquisitionChannel
+	readonly createdAt: string
+	readonly address: OwnerListDefaultAddressRecord | null
+	readonly consents: OwnerProfileConsentsRecord
+}
+
+export type IndividualOwnerListItemRecord = OwnerListItemBaseRecord & {
+	readonly type: "INDIVIDUAL"
+	readonly prefix: IndividualOwnerPrefix
+	readonly lastName: string | null
+}
+
+export type JuristicOwnerListItemRecord = OwnerListItemBaseRecord & {
+	readonly type: "JURISTIC"
+	readonly prefix: JuristicOwnerPrefix
+	readonly lastName: null
+}
+
+export type OwnerListItemRecord = IndividualOwnerListItemRecord | JuristicOwnerListItemRecord
+
+export type OwnerListFilter = {
+	readonly page: number
+	readonly limit: number
+	readonly search: string | null
+	readonly taxIdSearch: { readonly plain: string; readonly hash: string } | null
+	readonly type: "INDIVIDUAL" | "JURISTIC" | null
+	readonly acquisitionChannel: AcquisitionChannel | null
+	readonly createdFrom: Date | null
+	readonly createdTo: Date | null
+	readonly sort: OwnerSort
+}
+
+export type OwnerListPageRecord = {
+	readonly totalItems: number
+	readonly items: readonly OwnerListItemRecord[]
+}
+
 export interface OwnerReadRepository {
 	findActiveById(ctx: RequestContext, ownerId: number): ResultAsync<OwnerProfileRecord | null, RequestAbortedError | UnexpectedError>
+	listActive(ctx: RequestContext, filter: OwnerListFilter): ResultAsync<OwnerListPageRecord, RequestAbortedError | UnexpectedError>
 }

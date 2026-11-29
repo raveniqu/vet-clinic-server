@@ -1,10 +1,14 @@
-import type { Kysely } from "kysely"
+import type { ExpressionBuilder, ExpressionWrapper, Kysely, SqlBool } from "kysely"
 import { type Result, ResultAsync, err, errAsync, ok, okAsync } from "neverthrow"
 
 import { RequestAbortedError, UnexpectedError, mapPgError } from "src/core/errors"
 import type { RequestContext } from "src/core/request-context"
 import type { AcquisitionChannel, IndividualOwnerPrefix, JuristicOwnerPrefix, OwnerGender } from "src/module/owner/domain/owner.domain"
 import type {
+	OwnerListDefaultAddressRecord,
+	OwnerListFilter,
+	OwnerListItemRecord,
+	OwnerListPageRecord,
 	OwnerProfileAddressRecord,
 	OwnerProfileAddressesRecord,
 	OwnerProfileConsentsRecord,
@@ -12,7 +16,7 @@ import type {
 	OwnerReadRepository,
 } from "src/module/owner/use-case/query/owner-read.repo"
 import type { DB } from "src/shared/db/generated/db"
-import { parseSafePositiveInt8 } from "./pg-int8"
+import { parseSafeNonNegativeInt8, parseSafePositiveInt8 } from "./pg-int8"
 
 const INDIVIDUAL_PREFIXES = new Set<string>(["MR", "MRS", "MS"])
 const JURISTIC_PREFIXES = new Set<string>(["COMMERCIAL", "NON_PROFIT", "OTHER"])
@@ -89,6 +93,114 @@ function mapAddresses(rows: readonly AddressRow[]): ResultAsync<OwnerProfileAddr
 type ConsentRow = {
 	readonly type: string
 	readonly is_granted: boolean
+}
+
+const DEFAULT_CONSENTS: OwnerProfileConsentsRecord = {
+	privacyPolicy: false,
+	marketing: false,
+	appointment: false,
+	media: false,
+	research: false,
+}
+
+const SORT_DIRECTION_MAP = {
+	"created_at:desc": "desc",
+	"created_at:asc": "asc",
+} as const
+
+function escapeIlikePattern(value: string): string {
+	return value.replaceAll("\\", "\\\\").replaceAll("%", "\\%").replaceAll("_", "\\_")
+}
+
+function buildListFilterExpression(eb: ExpressionBuilder<DB, "owners">, filter: OwnerListFilter): ExpressionWrapper<DB, "owners", SqlBool> {
+	const conditions: ExpressionWrapper<DB, "owners", SqlBool>[] = [eb("owners.deleted_at", "is", null)]
+
+	if (filter.type !== null) {
+		conditions.push(eb("owners.type", "=", filter.type))
+	}
+	if (filter.acquisitionChannel !== null) {
+		conditions.push(eb("owners.acquisition_channel", "=", filter.acquisitionChannel))
+	}
+	if (filter.createdFrom !== null) {
+		conditions.push(eb("owners.created_at", ">=", filter.createdFrom))
+	}
+	if (filter.createdTo !== null) {
+		conditions.push(eb("owners.created_at", "<=", filter.createdTo))
+	}
+	if (filter.search !== null) {
+		const ilikePattern = `%${escapeIlikePattern(filter.search)}%`
+		const searchConditions: ExpressionWrapper<DB, "owners", SqlBool>[] = [
+			eb("owners.code", "ilike", ilikePattern),
+			eb("owners.first_name", "ilike", ilikePattern),
+			eb("owners.phone_no", "ilike", ilikePattern),
+		]
+		if (filter.taxIdSearch !== null) {
+			searchConditions.push(eb("owners.tax_id_hash", "=", filter.taxIdSearch.hash))
+			searchConditions.push(eb.and([eb("owners.type", "=", "JURISTIC"), eb("owners.tax_id", "=", filter.taxIdSearch.plain)]))
+		}
+		conditions.push(eb.or(searchConditions))
+	}
+
+	return eb.and(conditions)
+}
+
+function mapOwnerBaseFields(
+	row: {
+		readonly code: string
+		readonly first_name: string
+		readonly tax_id: string
+		readonly phone_no: string
+		readonly email: string | null
+		readonly line_id: string | null
+		readonly created_at: Date
+	},
+	parsedOwnerId: number,
+	acquisitionChannel: AcquisitionChannel,
+	consents: OwnerProfileConsentsRecord
+) {
+	return {
+		id: parsedOwnerId,
+		ownerCode: row.code,
+		firstName: row.first_name,
+		taxId: row.tax_id,
+		phoneNo: row.phone_no,
+		email: row.email,
+		lineId: row.line_id,
+		acquisitionChannel: acquisitionChannel,
+		consents: consents,
+		createdAt: row.created_at.toISOString(),
+	}
+}
+
+function mapDefaultAddressRow(row: {
+	readonly address_id: string | null
+	readonly address_line: string | null
+	readonly address_subdistrict: string | null
+	readonly address_district: string | null
+	readonly address_province: string | null
+	readonly address_postal_code: string | null
+}): Result<OwnerListDefaultAddressRecord | null, UnexpectedError> {
+	if (row.address_id === null) {
+		return ok(null)
+	}
+
+	const addressIdResult = parseSafePositiveInt8(row.address_id, "owner_addresses.id")
+	if (addressIdResult.isErr()) {
+		return err(addressIdResult.error)
+	}
+
+	if (row.address_line === null || row.address_subdistrict === null || row.address_district === null || row.address_province === null || row.address_postal_code === null) {
+		return err(new UnexpectedError("Incomplete default owner_addresses row", row.address_id))
+	}
+
+	return ok({
+		id: addressIdResult.value,
+		addressLine: row.address_line,
+		subdistrict: row.address_subdistrict,
+		district: row.address_district,
+		province: row.address_province,
+		postalCode: row.address_postal_code,
+	})
 }
 
 function mapConsents(rows: readonly ConsentRow[]): Result<OwnerProfileConsentsRecord, UnexpectedError> {
@@ -270,5 +382,153 @@ export class PgOwnerReadRepository implements OwnerReadRepository {
 					return errAsync(new UnexpectedError(`Unexpected owners.type: ${ownerRow.type}`, ownerRow.type))
 				})
 			})
+	}
+
+	listActive(ctx: RequestContext, filter: OwnerListFilter): ResultAsync<OwnerListPageRecord, RequestAbortedError | UnexpectedError> {
+		if (ctx.signal.aborted) {
+			return errAsync(new RequestAbortedError("Request aborted", ctx.signal.reason))
+		}
+
+		const mapError = (error: unknown) => mapOwnerReadError(error, ctx.signal)
+		const countQuery = this.roDb
+			.selectFrom("owners")
+			.select((eb) => eb.fn.countAll<string>().as("total"))
+			.where((eb) => buildListFilterExpression(eb, filter))
+			.executeTakeFirstOrThrow({
+				signal: ctx.signal,
+			})
+
+		return ResultAsync.fromPromise(countQuery, mapError).andThen((countRow) => {
+			const totalResult = parseSafeNonNegativeInt8(countRow.total, "owners.count")
+			if (totalResult.isErr()) {
+				return errAsync(totalResult.error)
+			}
+
+			const totalItems = totalResult.value
+			const offsetBigInt = BigInt(filter.page - 1) * BigInt(filter.limit)
+			if (totalItems === 0 || offsetBigInt >= BigInt(totalItems)) {
+				return okAsync({ totalItems: totalItems, items: [] })
+			}
+
+			const sortDirection = SORT_DIRECTION_MAP[filter.sort]
+			const pageQuery = this.roDb
+				.selectFrom("owners")
+				.leftJoin("owner_addresses", (join) =>
+					join.onRef("owner_addresses.owner_id", "=", "owners.id").on("owner_addresses.is_default", "=", true).on("owner_addresses.deleted_at", "is", null)
+				)
+				.select([
+					"owners.id as id",
+					"owners.code as code",
+					"owners.type as type",
+					"owners.prefix as prefix",
+					"owners.first_name as first_name",
+					"owners.last_name as last_name",
+					"owners.tax_id as tax_id",
+					"owners.phone_no as phone_no",
+					"owners.email as email",
+					"owners.line_id as line_id",
+					"owners.acquisition_channel as acquisition_channel",
+					"owners.created_at as created_at",
+					"owner_addresses.id as address_id",
+					"owner_addresses.address_line as address_line",
+					"owner_addresses.subdistrict as address_subdistrict",
+					"owner_addresses.district as address_district",
+					"owner_addresses.province as address_province",
+					"owner_addresses.postal_code as address_postal_code",
+				])
+				.where((eb) => buildListFilterExpression(eb, filter))
+				.orderBy("owners.created_at", sortDirection)
+				.orderBy("owners.id", sortDirection)
+				.limit(filter.limit)
+				.offset(Number(offsetBigInt))
+				.execute({ signal: ctx.signal })
+
+			return ResultAsync.fromPromise(pageQuery, mapError).andThen((ownerRows) => {
+				if (ownerRows.length === 0) {
+					return okAsync({ totalItems: totalItems, items: [] })
+				}
+
+				const ownerIdTexts = ownerRows.map((row) => row.id)
+				const consentsQuery = this.roDb
+					.selectFrom("owner_consents")
+					.select(["owner_id", "type", "is_granted"])
+					.distinctOn(["owner_id", "type"])
+					.where("owner_id", "in", ownerIdTexts)
+					.orderBy("owner_id", "asc")
+					.orderBy("type", "asc")
+					.orderBy("consented_at", "desc")
+					.orderBy("id", "desc")
+					.execute({ signal: ctx.signal })
+
+				return ResultAsync.fromPromise(consentsQuery, mapError).andThen((consentRows) => {
+					const consentsByOwnerId = new Map<string, ConsentRow[]>()
+					for (const consentRow of consentRows) {
+						const list = consentsByOwnerId.get(consentRow.owner_id)
+						if (list === undefined) {
+							consentsByOwnerId.set(consentRow.owner_id, [{ type: consentRow.type, is_granted: consentRow.is_granted }])
+						} else {
+							list.push({ type: consentRow.type, is_granted: consentRow.is_granted })
+						}
+					}
+
+					const items: OwnerListItemRecord[] = []
+					for (const ownerRow of ownerRows) {
+						const parsedOwnerId = parseSafePositiveInt8(ownerRow.id, "owners.id")
+						if (parsedOwnerId.isErr()) {
+							return errAsync(parsedOwnerId.error)
+						}
+						if (!isAcquisitionChannel(ownerRow.acquisition_channel)) {
+							return errAsync(new UnexpectedError(`Unexpected owners.acquisition_channel: ${ownerRow.acquisition_channel}`, ownerRow.acquisition_channel))
+						}
+
+						const ownerConsentRows = consentsByOwnerId.get(ownerRow.id)
+						let consents = DEFAULT_CONSENTS
+						if (ownerConsentRows !== undefined) {
+							const consentsResult = mapConsents(ownerConsentRows)
+							if (consentsResult.isErr()) {
+								return errAsync(consentsResult.error)
+							}
+							consents = consentsResult.value
+						}
+
+						const addressResult = mapDefaultAddressRow(ownerRow)
+						if (addressResult.isErr()) {
+							return errAsync(addressResult.error)
+						}
+
+						const base = {
+							...mapOwnerBaseFields(ownerRow, parsedOwnerId.value, ownerRow.acquisition_channel, consents),
+							address: addressResult.value,
+						}
+
+						if (ownerRow.type === "INDIVIDUAL") {
+							if (!isIndividualPrefix(ownerRow.prefix)) {
+								return errAsync(new UnexpectedError(`Unexpected INDIVIDUAL owners.prefix: ${ownerRow.prefix}`, ownerRow.prefix))
+							}
+							items.push({
+								...base,
+								type: "INDIVIDUAL",
+								prefix: ownerRow.prefix,
+								lastName: ownerRow.last_name,
+							})
+						} else if (ownerRow.type === "JURISTIC") {
+							if (!isJuristicPrefix(ownerRow.prefix)) {
+								return errAsync(new UnexpectedError(`Unexpected JURISTIC owners.prefix: ${ownerRow.prefix}`, ownerRow.prefix))
+							}
+							items.push({
+								...base,
+								type: "JURISTIC",
+								prefix: ownerRow.prefix,
+								lastName: null,
+							})
+						} else {
+							return errAsync(new UnexpectedError(`Unexpected owners.type: ${ownerRow.type}`, ownerRow.type))
+						}
+					}
+
+					return okAsync({ totalItems: totalItems, items: items })
+				})
+			})
+		})
 	}
 }

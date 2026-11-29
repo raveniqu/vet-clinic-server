@@ -1,22 +1,37 @@
 import { getLogger } from "@logtape/logtape"
 import { Elysia } from "elysia"
 
+import { type Result, err, ok } from "neverthrow"
+
 import { ConflictError, DomainValidationError, NotFoundError, RequestAbortedError } from "src/core/errors"
 import { newAuthPlugin } from "src/shared/http/auth-plugin"
 import type { ErrorResponseBody } from "src/shared/http/error-plugin"
-import { GetOwnerParamsSchema, type GetOwnerResponse, type RegisterOwnerBody, RegisterOwnerBodySchema, type RegisterOwnerResponse } from "./contracts"
+import {
+	GetOwnerParamsSchema,
+	type GetOwnerResponse,
+	type ListOwnerItem,
+	type ListOwnersQuery,
+	ListOwnersQuerySchema,
+	type ListOwnersResponse,
+	type RegisterOwnerBody,
+	RegisterOwnerBodySchema,
+	type RegisterOwnerResponse,
+} from "./contracts"
 import type { RegisterOwnerRequest, RegisterOwnerUseCase } from "./use-case/command/register-owner/register-owner.service"
 import type { GetOwnerByIdResult, GetOwnerByIdUseCase } from "./use-case/query/get-owner-by-id/get-owner-by-id.service"
-import type { OwnerProfileAddressRecord } from "./use-case/query/owner-read.repo"
+import type { ListOwnersRequest, ListOwnersResult, ListOwnersUseCase } from "./use-case/query/list-owners/list-owners.service"
+import type { OwnerListItemRecord, OwnerProfileAddressRecord, OwnerProfileConsentsRecord } from "./use-case/query/owner-read.repo"
 
 type OwnerRoutesDeps = {
 	readonly registerOwnerService: RegisterOwnerUseCase
 	readonly getOwnerByIdService: GetOwnerByIdUseCase
+	readonly listOwnersService: ListOwnersUseCase
 }
 
 const CANONICAL_POSITIVE_INT_PATTERN = /^[1-9][0-9]*$/
+const RFC3339_DATETIME_PATTERN = /^(\d{4})-(\d{2})-(\d{2})[Tt](\d{2}):(\d{2}):(\d{2})(?:\.\d+)?(?:[Zz]|([+-])(\d{2}):(\d{2}))$/
 
-function parseOwnerIdParam(raw: string): number | null {
+function parseCanonicalPositiveInt(raw: string): number | null {
 	if (!CANONICAL_POSITIVE_INT_PATTERN.test(raw)) {
 		return null
 	}
@@ -25,6 +40,159 @@ function parseOwnerIdParam(raw: string): number | null {
 		return null
 	}
 	return parsed
+}
+
+function parseRfc3339DateTime(raw: string): Date | null {
+	const match = RFC3339_DATETIME_PATTERN.exec(raw)
+	if (match === null) {
+		return null
+	}
+
+	const year = Number(match[1])
+	const month = Number(match[2])
+	const day = Number(match[3])
+	const hour = Number(match[4])
+	const minute = Number(match[5])
+	const second = Number(match[6])
+
+	if (month < 1 || month > 12 || day < 1 || day > 31 || hour > 23 || minute > 59 || second > 59) {
+		return null
+	}
+
+	const calendarCheck = new Date(Date.UTC(year, month - 1, day))
+	if (calendarCheck.getUTCFullYear() !== year || calendarCheck.getUTCMonth() !== month - 1 || calendarCheck.getUTCDate() !== day) {
+		return null
+	}
+
+	if (match[7] !== undefined) {
+		const offsetHour = Number(match[8])
+		const offsetMinute = Number(match[9])
+		if (offsetHour > 23 || offsetMinute > 59) {
+			return null
+		}
+	}
+
+	const parsed = new Date(raw)
+	return Number.isNaN(parsed.getTime()) ? null : parsed
+}
+
+function parseListOwnersQuery(query: ListOwnersQuery): Result<ListOwnersRequest, string> {
+	let page = 1
+	if (query.page !== undefined) {
+		const parsedPage = parseCanonicalPositiveInt(query.page)
+		if (parsedPage === null) {
+			return err("Invalid query parameter: 'page' must be an integer >= 1.")
+		}
+		page = parsedPage
+	}
+
+	let limit = 20
+	if (query.limit !== undefined) {
+		const parsedLimit = parseCanonicalPositiveInt(query.limit)
+		if (parsedLimit === null || parsedLimit > 100) {
+			return err("Invalid query parameter: 'limit' must be between 1 and 100.")
+		}
+		limit = parsedLimit
+	}
+
+	let createdFrom: Date | null = null
+	if (query.created_from !== undefined) {
+		const parsedFrom = parseRfc3339DateTime(query.created_from)
+		if (parsedFrom === null) {
+			return err("Invalid query parameter: 'created_from' must be a valid ISO 8601 date-time.")
+		}
+		createdFrom = parsedFrom
+	}
+
+	let createdTo: Date | null = null
+	if (query.created_to !== undefined) {
+		const parsedTo = parseRfc3339DateTime(query.created_to)
+		if (parsedTo === null) {
+			return err("Invalid query parameter: 'created_to' must be a valid ISO 8601 date-time.")
+		}
+		createdTo = parsedTo
+	}
+
+	if (createdFrom !== null && createdTo !== null && createdFrom.getTime() > createdTo.getTime()) {
+		return err("Invalid query parameter: 'created_from' must be less than or equal to 'created_to'.")
+	}
+
+	const trimmedSearch = query.search === undefined ? "" : query.search.trim()
+
+	return ok({
+		page: page,
+		limit: limit,
+		search: trimmedSearch.length === 0 ? null : trimmedSearch,
+		type: query.type ?? null,
+		acquisitionChannel: query.acquisition_channel ?? null,
+		createdFrom: createdFrom,
+		createdTo: createdTo,
+		sort: query.sort ?? "created_at:desc",
+	})
+}
+
+function toConsentsResponse(consents: OwnerProfileConsentsRecord) {
+	return {
+		privacy_policy: consents.privacyPolicy,
+		marketing: consents.marketing,
+		appointment: consents.appointment,
+		media: consents.media,
+		research: consents.research,
+	}
+}
+
+function toListOwnerItemResponse(item: OwnerListItemRecord): ListOwnerItem {
+	const common = {
+		id: item.id,
+		owner_code: item.ownerCode,
+		first_name: item.firstName,
+		phone_no: item.phoneNo,
+		line_id: item.lineId,
+		email: item.email,
+		tax_id: item.taxId,
+		acquisition_channel: item.acquisitionChannel,
+		created_at: item.createdAt,
+		address:
+			item.address === null
+				? null
+				: {
+						id: item.address.id,
+						address_line: item.address.addressLine,
+						subdistrict: item.address.subdistrict,
+						district: item.address.district,
+						province: item.address.province,
+						postal_code: item.address.postalCode,
+					},
+		consents: toConsentsResponse(item.consents),
+	}
+
+	if (item.type === "INDIVIDUAL") {
+		return {
+			...common,
+			type: "INDIVIDUAL",
+			prefix: item.prefix,
+			last_name: item.lastName,
+		}
+	}
+
+	return {
+		...common,
+		type: "JURISTIC",
+		prefix: item.prefix,
+		last_name: null,
+	}
+}
+
+function toListOwnersResponse(result: ListOwnersResult): ListOwnersResponse {
+	return {
+		page: result.page,
+		limit: result.limit,
+		total_items: result.totalItems,
+		total_pages: result.totalPages,
+		has_next: result.hasNext,
+		has_prev: result.hasPrev,
+		data: result.items.map(toListOwnerItemResponse),
+	}
 }
 
 function toAddressResponse(address: OwnerProfileAddressRecord | null) {
@@ -56,13 +224,7 @@ function toGetOwnerResponse(owner: GetOwnerByIdResult): GetOwnerResponse {
 			residential: toAddressResponse(owner.addresses.residential),
 			billing: toAddressResponse(owner.addresses.billing),
 		},
-		consents: {
-			privacy_policy: owner.consents.privacyPolicy,
-			marketing: owner.consents.marketing,
-			appointment: owner.consents.appointment,
-			media: owner.consents.media,
-			research: owner.consents.research,
-		},
+		consents: toConsentsResponse(owner.consents),
 		created_at: owner.createdAt,
 		updated_at: owner.updatedAt,
 	}
@@ -148,16 +310,20 @@ function toRegisterOwnerRequest(body: RegisterOwnerBody): RegisterOwnerRequest {
 
 function handleAbortOrUnexpected(
 	error: { readonly code: string; readonly message: string },
-	action: "register" | "retrieve",
+	action: "register" | "retrieve" | "list",
 	set: { status?: number | string }
 ): ErrorResponseBody {
 	if (error instanceof RequestAbortedError) {
-		logger.warn(action === "register" ? "Owner registration aborted by client" : "Owner retrieval aborted by client")
+		const abortMessage =
+			action === "register" ? "Owner registration aborted by client" : action === "retrieve" ? "Owner retrieval aborted by client" : "Owner listing aborted by client"
+		logger.warn(abortMessage)
 		set.status = 499
 		return { error_message: "Client disconnected" }
 	}
 
-	logger.error(action === "register" ? "Failed to register owner: {reason}" : "Failed to retrieve owner: {reason}", {
+	const failTemplate =
+		action === "register" ? "Failed to register owner: {reason}" : action === "retrieve" ? "Failed to retrieve owner: {reason}" : "Failed to list owners: {reason}"
+	logger.error(failTemplate, {
 		errorCode: error.code,
 		reason: error.message,
 	})
@@ -195,9 +361,30 @@ export function createOwnerRoutes(deps: OwnerRoutesDeps) {
 			{ body: RegisterOwnerBodySchema }
 		)
 		.get(
+			"/api/v1/owners",
+			async ({ query, set, ctx }): Promise<ListOwnersResponse | ErrorResponseBody> => {
+				const parsedQuery = parseListOwnersQuery(query)
+				if (parsedQuery.isErr()) {
+					set.status = 400
+					return { error_message: parsedQuery.error }
+				}
+
+				const result = await deps.listOwnersService.execute(ctx, parsedQuery.value)
+
+				return result.match<ListOwnersResponse | ErrorResponseBody>(
+					(listResult) => {
+						set.status = 200
+						return toListOwnersResponse(listResult)
+					},
+					(error) => handleAbortOrUnexpected(error, "list", set)
+				)
+			},
+			{ query: ListOwnersQuerySchema }
+		)
+		.get(
 			"/api/v1/owners/:id",
 			async ({ params, set, ctx }): Promise<GetOwnerResponse | ErrorResponseBody> => {
-				const ownerId = parseOwnerIdParam(params.id)
+				const ownerId = parseCanonicalPositiveInt(params.id)
 				if (ownerId === null) {
 					set.status = 400
 					return { error_message: "Invalid owner id." }

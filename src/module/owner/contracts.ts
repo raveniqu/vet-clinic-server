@@ -169,3 +169,82 @@ export const GetOwnerJuristicResponseSchema = t.Object(
 export const GetOwnerResponseSchema = t.Union([GetOwnerIndividualResponseSchema, GetOwnerJuristicResponseSchema])
 
 export type GetOwnerResponse = typeof GetOwnerResponseSchema.static
+
+export const ListOwnersQuerySchema = t.Object(
+	{
+		page: t.Optional(t.String()),
+		limit: t.Optional(t.String()),
+		search: t.Optional(t.String({ maxLength: 255 })),
+		type: t.Optional(t.Union([t.Literal("INDIVIDUAL"), t.Literal("JURISTIC")])),
+		acquisition_channel: t.Optional(AcquisitionChannelSchema),
+		created_from: t.Optional(t.String()),
+		created_to: t.Optional(t.String()),
+		sort: t.Optional(t.Union([t.Literal("created_at:desc"), t.Literal("created_at:asc")])),
+	},
+	{ additionalProperties: false }
+)
+
+const OwnerDefaultAddressSchema = t.Object(
+	{
+		id: t.Integer({ minimum: 1 }),
+		address_line: t.String(),
+		subdistrict: t.String(),
+		district: t.String(),
+		province: t.String(),
+		postal_code: t.String(),
+	},
+	{ additionalProperties: false }
+)
+
+const listOwnerItemCommonFields = {
+	id: t.Integer({ minimum: 1 }),
+	owner_code: t.String(),
+	first_name: t.String(),
+	phone_no: t.String(),
+	line_id: t.Nullable(t.String()),
+	email: t.Nullable(t.String()),
+	tax_id: t.String(),
+	acquisition_channel: AcquisitionChannelSchema,
+	created_at: t.String(),
+	address: t.Nullable(OwnerDefaultAddressSchema),
+	consents: OwnerConsentsResponseSchema,
+}
+
+export const ListIndividualOwnerItemSchema = t.Object(
+	{
+		...listOwnerItemCommonFields,
+		type: t.Literal("INDIVIDUAL"),
+		prefix: t.Union([t.Literal("MR"), t.Literal("MRS"), t.Literal("MS")]),
+		last_name: t.Nullable(t.String()),
+	},
+	{ additionalProperties: false }
+)
+
+export const ListJuristicOwnerItemSchema = t.Object(
+	{
+		...listOwnerItemCommonFields,
+		type: t.Literal("JURISTIC"),
+		prefix: t.Union([t.Literal("COMMERCIAL"), t.Literal("NON_PROFIT"), t.Literal("OTHER")]),
+		last_name: t.Null(),
+	},
+	{ additionalProperties: false }
+)
+
+export const ListOwnerItemSchema = t.Union([ListIndividualOwnerItemSchema, ListJuristicOwnerItemSchema])
+
+export const ListOwnersResponseSchema = t.Object(
+	{
+		page: t.Integer({ minimum: 1 }),
+		limit: t.Integer({ minimum: 1, maximum: 100 }),
+		total_items: t.Integer({ minimum: 0 }),
+		total_pages: t.Integer({ minimum: 0 }),
+		has_next: t.Boolean(),
+		has_prev: t.Boolean(),
+		data: t.Array(ListOwnerItemSchema),
+	},
+	{ additionalProperties: false }
+)
+
+export type ListOwnersQuery = typeof ListOwnersQuerySchema.static
+export type ListOwnerItem = typeof ListOwnerItemSchema.static
+export type ListOwnersResponse = typeof ListOwnersResponseSchema.static

@@ -10,6 +10,7 @@ import { PgRunningNumberSequenceRepository } from "./repository/pg-running-numbe
 import { type OwnerRoutes, createOwnerRoutes } from "./routes"
 import { type Clock, RegisterOwnerService } from "./use-case/command/register-owner/register-owner.service"
 import { GetOwnerByIdService } from "./use-case/query/get-owner-by-id/get-owner-by-id.service"
+import { ListOwnersService } from "./use-case/query/list-owners/list-owners.service"
 
 export type OwnerModuleDeps = {
 	readonly rwDb: Kysely<DB>
@@ -31,9 +32,11 @@ export function createOwnerModule(deps: OwnerModuleDeps) {
 	const registerOwnerService = new RegisterOwnerService(uow, deps.clock, taxIdCipher)
 	const ownerReadRepo = new PgOwnerReadRepository(deps.roDb)
 	const getOwnerByIdService = new GetOwnerByIdService(ownerReadRepo, taxIdCipher)
+	const listOwnersService = new ListOwnersService(ownerReadRepo, taxIdCipher)
 	const routes = createOwnerRoutes({
 		registerOwnerService: registerOwnerService,
 		getOwnerByIdService: getOwnerByIdService,
+		listOwnersService: listOwnersService,
 	})
 
 	return { routes: routes }
