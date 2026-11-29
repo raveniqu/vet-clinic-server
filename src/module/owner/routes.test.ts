@@ -8,11 +8,13 @@ import { ConflictError, NotFoundError, UnexpectedError } from "src/core/errors"
 import type { RequestContext } from "src/core/request-context"
 import type { UnitOfWork } from "src/core/unit-of-work"
 import type { ErrorResponseBody } from "src/shared/http/error-plugin"
+import type { ListOwnersResponse } from "./contracts"
 import type { OwnerUnitOfWorkRepos } from "./domain/owner.repo"
 import type { TaxIdCipher } from "./domain/tax-id-cipher"
 import { createOwnerRoutes } from "./routes"
 import { type RegisterOwnerRequest, type RegisterOwnerResult, RegisterOwnerService, type RegisterOwnerUseCase } from "./use-case/command/register-owner/register-owner.service"
 import { type GetOwnerByIdRequest, type GetOwnerByIdResult, GetOwnerByIdService, type GetOwnerByIdUseCase } from "./use-case/query/get-owner-by-id/get-owner-by-id.service"
+import { type ListOwnersRequest, type ListOwnersResult, ListOwnersService, type ListOwnersUseCase } from "./use-case/query/list-owners/list-owners.service"
 import type { OwnerReadRepository } from "./use-case/query/owner-read.repo"
 
 function makeValidJuristicPayload() {
@@ -92,6 +94,20 @@ const unusedRegisterOwnerService: RegisterOwnerUseCase = {
 	},
 }
 
+const unusedListOwnersService: ListOwnersUseCase = {
+	async execute() {
+		return ok({
+			page: 1,
+			limit: 20,
+			totalItems: 0,
+			totalPages: 0,
+			hasNext: false,
+			hasPrev: false,
+			items: [],
+		})
+	},
+}
+
 function createFakeApp(service: RegisterOwnerUseCase) {
 	return createApp({
 		nodeEnv: "development",
@@ -99,6 +115,7 @@ function createFakeApp(service: RegisterOwnerUseCase) {
 		ownerRoutes: createOwnerRoutes({
 			registerOwnerService: service,
 			getOwnerByIdService: unusedGetOwnerService,
+			listOwnersService: unusedListOwnersService,
 		}),
 	})
 }
@@ -110,6 +127,19 @@ function createGetOwnerFakeApp(service: GetOwnerByIdUseCase) {
 		ownerRoutes: createOwnerRoutes({
 			registerOwnerService: unusedRegisterOwnerService,
 			getOwnerByIdService: service,
+			listOwnersService: unusedListOwnersService,
+		}),
+	})
+}
+
+function createListOwnersFakeApp(service: ListOwnersUseCase) {
+	return createApp({
+		nodeEnv: "development",
+		corsOrigins: [],
+		ownerRoutes: createOwnerRoutes({
+			registerOwnerService: unusedRegisterOwnerService,
+			getOwnerByIdService: unusedGetOwnerService,
+			listOwnersService: service,
 		}),
 	})
 }
@@ -132,6 +162,16 @@ function createInMemoryServiceApp() {
 	}
 	const service = new RegisterOwnerService(uow, { now: () => new Date("2026-11-28T10:00:00.000Z") }, fakeCipher)
 	return { app: createFakeApp(service), getUowRuns: () => uowRuns }
+}
+
+function listOwners(app: ReturnType<typeof createApp>, queryString: string, signal?: AbortSignal) {
+	const suffix = queryString.length > 0 ? `?${queryString}` : ""
+	return app.handle(
+		new Request(`http://localhost/api/v1/owners${suffix}`, {
+			method: "GET",
+			signal: signal,
+		})
+	)
 }
 
 function getOwner(app: ReturnType<typeof createApp>, rawId: string, signal?: AbortSignal) {
@@ -738,6 +778,9 @@ describe("GET /api/v1/owners/:id", () => {
 						repoCalls += 1
 						return okAsync(null)
 					},
+					listActive() {
+						return okAsync({ totalItems: 0, items: [] })
+					},
 				}
 				const fakeCipher: TaxIdCipher = {
 					encrypt: () => ok("v1:unused"),
@@ -754,6 +797,341 @@ describe("GET /api/v1/owners/:id", () => {
 				expect(response.status).toBe(499)
 				expect(response.headers.get("x-content-type-options")).toBe("nosniff")
 				expect(response.headers.get("cache-control")).toBe("no-store")
+				expect(await response.json()).toEqual({ error_message: "Client disconnected" })
+				expect(repoCalls).toBe(0)
+				expect(records).toHaveLength(1)
+				expect(records[0]?.level).toBe("warning")
+			} finally {
+				await reset()
+			}
+		})
+	})
+})
+
+describe("GET /api/v1/owners", () => {
+	function makeListResult(): ListOwnersResult {
+		return {
+			page: 1,
+			limit: 20,
+			totalItems: 2,
+			totalPages: 1,
+			hasNext: false,
+			hasPrev: false,
+			items: [
+				{
+					id: 1,
+					ownerCode: "OWN-20261120-0001",
+					type: "INDIVIDUAL",
+					prefix: "MR",
+					firstName: "เอกนิติ",
+					lastName: "เลี้ยงหมา",
+					phoneNo: "0921874669",
+					lineId: "a.line",
+					email: "qatest001@example.com",
+					taxId: "106XXXXXX7296",
+					acquisitionChannel: "WALK_IN",
+					createdAt: "2025-11-20T12:10:25.000Z",
+					address: {
+						id: 1,
+						addressLine: "88/12 ซอยสุขุมวิท 55",
+						subdistrict: "คลองตันเหนือ",
+						district: "วัฒนา",
+						province: "กรุงเทพมหานคร",
+						postalCode: "10110",
+					},
+					consents: {
+						privacyPolicy: true,
+						marketing: true,
+						appointment: false,
+						media: false,
+						research: false,
+					},
+				},
+				{
+					id: 2,
+					ownerCode: "OWN-20261120-0002",
+					type: "JURISTIC",
+					prefix: "COMMERCIAL",
+					firstName: "บริษัท สยามเพ็ท จำกัด",
+					lastName: null,
+					phoneNo: "0870957124",
+					lineId: null,
+					email: null,
+					taxId: "0105542073726",
+					acquisitionChannel: "REFERRAL",
+					createdAt: "2025-11-20T14:14:00.000Z",
+					address: null,
+					consents: {
+						privacyPolicy: true,
+						marketing: false,
+						appointment: false,
+						media: false,
+						research: false,
+					},
+				},
+			],
+		}
+	}
+
+	describe("Happy cases", () => {
+		test("returns 200 OK with default pagination, security headers, and expected response shape", async () => {
+			const capturedRequests: ListOwnersRequest[] = []
+			const app = createListOwnersFakeApp({
+				async execute(_ctx: RequestContext, req: ListOwnersRequest) {
+					capturedRequests.push(req)
+					return ok(makeListResult())
+				},
+			})
+
+			const response = await listOwners(app, "")
+
+			expect(response.status).toBe(200)
+			expect(response.headers.get("x-content-type-options")).toBe("nosniff")
+			expect(response.headers.get("cache-control")).toBe("no-store")
+			expect(capturedRequests).toEqual([
+				{
+					page: 1,
+					limit: 20,
+					search: null,
+					type: null,
+					acquisitionChannel: null,
+					createdFrom: null,
+					createdTo: null,
+					sort: "created_at:desc",
+				},
+			])
+
+			const json = (await response.json()) as ListOwnersResponse
+			expect(json).toEqual({
+				page: 1,
+				limit: 20,
+				total_items: 2,
+				total_pages: 1,
+				has_next: false,
+				has_prev: false,
+				data: [
+					{
+						id: 1,
+						owner_code: "OWN-20261120-0001",
+						type: "INDIVIDUAL",
+						prefix: "MR",
+						first_name: "เอกนิติ",
+						last_name: "เลี้ยงหมา",
+						phone_no: "0921874669",
+						line_id: "a.line",
+						email: "qatest001@example.com",
+						tax_id: "106XXXXXX7296",
+						acquisition_channel: "WALK_IN",
+						created_at: "2025-11-20T12:10:25.000Z",
+						address: {
+							id: 1,
+							address_line: "88/12 ซอยสุขุมวิท 55",
+							subdistrict: "คลองตันเหนือ",
+							district: "วัฒนา",
+							province: "กรุงเทพมหานคร",
+							postal_code: "10110",
+						},
+						consents: {
+							privacy_policy: true,
+							marketing: true,
+							appointment: false,
+							media: false,
+							research: false,
+						},
+					},
+					{
+						id: 2,
+						owner_code: "OWN-20261120-0002",
+						type: "JURISTIC",
+						prefix: "COMMERCIAL",
+						first_name: "บริษัท สยามเพ็ท จำกัด",
+						last_name: null,
+						phone_no: "0870957124",
+						line_id: null,
+						email: null,
+						tax_id: "0105542073726",
+						acquisition_channel: "REFERRAL",
+						created_at: "2025-11-20T14:14:00.000Z",
+						address: null,
+						consents: {
+							privacy_policy: true,
+							marketing: false,
+							appointment: false,
+							media: false,
+							research: false,
+						},
+					},
+				],
+			})
+
+			const firstItem = json.data[0]
+			expect(firstItem).toBeDefined()
+			if (firstItem !== undefined && firstItem.address !== null) {
+				expect("tax_id_hash" in firstItem).toBe(false)
+				expect("deleted_at" in firstItem).toBe(false)
+				expect("date_of_birth" in firstItem).toBe(false)
+				expect("gender" in firstItem).toBe(false)
+				expect("updated_at" in firstItem).toBe(false)
+				expect("is_default" in firstItem.address).toBe(false)
+			}
+		})
+
+		test("forwards trimmed search, filters, RFC 3339 dates, and treats blank search as null", async () => {
+			const capturedRequests: ListOwnersRequest[] = []
+			const app = createListOwnersFakeApp({
+				async execute(_ctx: RequestContext, req: ListOwnersRequest) {
+					capturedRequests.push(req)
+					return ok(makeListResult())
+				},
+			})
+
+			const params = new URLSearchParams({
+				page: "3",
+				limit: "10",
+				search: "  เอก  ",
+				type: "INDIVIDUAL",
+				acquisition_channel: "LINE_OA",
+				created_from: "2025-11-01T00:00:00+07:00",
+				created_to: "2025-11-30T23:59:59Z",
+				sort: "created_at:asc",
+			})
+			const response = await listOwners(app, params.toString())
+			expect(response.status).toBe(200)
+			expect(capturedRequests[0]).toEqual({
+				page: 3,
+				limit: 10,
+				search: "เอก",
+				type: "INDIVIDUAL",
+				acquisitionChannel: "LINE_OA",
+				createdFrom: new Date("2025-11-01T00:00:00+07:00"),
+				createdTo: new Date("2025-11-30T23:59:59Z"),
+				sort: "created_at:asc",
+			})
+
+			const blankRes = await listOwners(app, "search=%20%20%20")
+			expect(blankRes.status).toBe(200)
+			expect(capturedRequests[1]?.search).toBeNull()
+		})
+	})
+
+	describe("Unhappy cases", () => {
+		test("returns 400 Bad Request before calling service for invalid query parameters", async () => {
+			let serviceCalls = 0
+			const app = createListOwnersFakeApp({
+				async execute() {
+					serviceCalls += 1
+					return ok(makeListResult())
+				},
+			})
+
+			const invalidQueries = [
+				"page=0",
+				"page=-1",
+				"page=01",
+				"page=1.5",
+				"page=abc",
+				"page=",
+				"limit=0",
+				"limit=101",
+				"limit=-5",
+				"limit=1.5",
+				"limit=",
+				`search=${"a".repeat(256)}`,
+				"type=OTHER",
+				"acquisition_channel=INSTAGRAM",
+				"sort=first_name:asc",
+				"created_from=2025-11-01",
+				"created_from=2025-11-01T00:00:00",
+				"created_from=2025-02-30T00:00:00Z",
+				"created_to=not-a-date",
+				"created_from=2025-11-30T00:00:00Z&created_to=2025-11-01T00:00:00Z",
+				"unknown_param=1",
+			]
+
+			for (const qs of invalidQueries) {
+				const response = await listOwners(app, qs)
+				expect(response.status).toBe(400)
+				expect(response.headers.get("x-content-type-options")).toBe("nosniff")
+				expect(response.headers.get("cache-control")).toBe("no-store")
+				const body = (await response.json()) as ErrorResponseBody
+				expect(typeof body.error_message).toBe("string")
+				expect(body.error_message.length).toBeGreaterThan(0)
+			}
+			expect(serviceCalls).toBe(0)
+		})
+	})
+
+	describe("Exception cases", () => {
+		test("returns 500 Internal Server Error without leaking details and logs without PII", async () => {
+			const records: LogRecord[] = []
+			await configure({
+				reset: true,
+				contextLocalStorage: new AsyncLocalStorage(),
+				sinks: {
+					test: (record: LogRecord) => {
+						records.push(record)
+					},
+				},
+				loggers: [{ category: ["app", "owner"], lowestLevel: "error", sinks: ["test"] }],
+			})
+
+			try {
+				const app = createListOwnersFakeApp({
+					async execute() {
+						return err(new UnexpectedError("Failed to decrypt tax_id", new Error("bad tag")))
+					},
+				})
+
+				const response = await listOwners(app, "search=1061234567296")
+
+				expect(response.status).toBe(500)
+				expect(response.headers.get("x-content-type-options")).toBe("nosniff")
+				expect(response.headers.get("cache-control")).toBe("no-store")
+				expect(await response.json()).toEqual({ error_message: "Internal Server Error" })
+				expect(records).toHaveLength(1)
+				expect(JSON.stringify(records[0])).not.toContain("1061234567296")
+			} finally {
+				await reset()
+			}
+		})
+
+		test("returns 499 Client disconnected before querying read repository when Request signal is aborted", async () => {
+			const records: LogRecord[] = []
+			await configure({
+				reset: true,
+				contextLocalStorage: new AsyncLocalStorage(),
+				sinks: {
+					test: (record: LogRecord) => {
+						records.push(record)
+					},
+				},
+				loggers: [{ category: ["app", "owner"], lowestLevel: "warning", sinks: ["test"] }],
+			})
+
+			try {
+				let repoCalls = 0
+				const fakeRepo: OwnerReadRepository = {
+					findActiveById() {
+						return okAsync(null)
+					},
+					listActive() {
+						repoCalls += 1
+						return okAsync({ totalItems: 0, items: [] })
+					},
+				}
+				const fakeCipher: TaxIdCipher = {
+					encrypt: () => ok("v1:unused"),
+					decrypt: (v: string) => ok(v),
+					hash: () => ok("0".repeat(64)),
+				}
+				const service = new ListOwnersService(fakeRepo, fakeCipher)
+				const app = createListOwnersFakeApp(service)
+				const controller = new AbortController()
+				controller.abort("client closed")
+
+				const response = await listOwners(app, "", controller.signal)
+
+				expect(response.status).toBe(499)
 				expect(await response.json()).toEqual({ error_message: "Client disconnected" })
 				expect(repoCalls).toBe(0)
 				expect(records).toHaveLength(1)

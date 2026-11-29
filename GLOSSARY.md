@@ -23,3 +23,7 @@ _Avoid_: National ID, Citizen ID
 **PDPA Consent**:
 An immutable append-only opt-in or opt-out record for an **Owner** across five categories; `PRIVACY_POLICY` must be granted at registration.
 _Avoid_: Consent Flag
+
+**Default Address**:
+The single active primary address (either residential or billing) designated for an **Owner**; an **Owner** has at most one.
+_Avoid_: Primary Address, Main Address

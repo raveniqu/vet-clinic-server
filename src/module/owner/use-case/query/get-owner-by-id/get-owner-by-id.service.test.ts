@@ -106,6 +106,9 @@ function createFakeDeps(options: {
 			state.seenCtx.push(ctx)
 			return options.findResult ?? okAsync(null)
 		},
+		listActive() {
+			return okAsync({ totalItems: 0, items: [] })
+		},
 	}
 
 	const taxIdCipher: TaxIdCipher = {
