@@ -1,5 +1,5 @@
 import type { Kysely } from "kysely"
-import { ResultAsync, errAsync, okAsync } from "neverthrow"
+import { type Result, ResultAsync, err, errAsync, ok, okAsync } from "neverthrow"
 
 import { RequestAbortedError, UnexpectedError, mapPgError } from "src/core/errors"
 import type { RequestContext } from "src/core/request-context"
@@ -91,7 +91,7 @@ type ConsentRow = {
 	readonly is_granted: boolean
 }
 
-function mapConsents(rows: readonly ConsentRow[]): OwnerProfileConsentsRecord {
+function mapConsents(rows: readonly ConsentRow[]): Result<OwnerProfileConsentsRecord, UnexpectedError> {
 	let privacyPolicy = false
 	let marketing = false
 	let appointment = false
@@ -99,26 +99,34 @@ function mapConsents(rows: readonly ConsentRow[]): OwnerProfileConsentsRecord {
 	let research = false
 
 	for (const row of rows) {
-		if (row.type === "PRIVACY_POLICY") {
-			privacyPolicy = row.is_granted
-		} else if (row.type === "MARKETING") {
-			marketing = row.is_granted
-		} else if (row.type === "APPOINTMENT") {
-			appointment = row.is_granted
-		} else if (row.type === "MEDIA") {
-			media = row.is_granted
-		} else if (row.type === "RESEARCH") {
-			research = row.is_granted
+		switch (row.type) {
+			case "PRIVACY_POLICY":
+				privacyPolicy = row.is_granted
+				break
+			case "MARKETING":
+				marketing = row.is_granted
+				break
+			case "APPOINTMENT":
+				appointment = row.is_granted
+				break
+			case "MEDIA":
+				media = row.is_granted
+				break
+			case "RESEARCH":
+				research = row.is_granted
+				break
+			default:
+				return err(new UnexpectedError(`Unexpected owner_consents.type: ${row.type}`, row.type))
 		}
 	}
 
-	return {
+	return ok({
 		privacyPolicy: privacyPolicy,
 		marketing: marketing,
 		appointment: appointment,
 		media: media,
 		research: research,
-	}
+	})
 }
 
 export class PgOwnerReadRepository implements OwnerReadRepository {
@@ -208,7 +216,10 @@ export class PgOwnerReadRepository implements OwnerReadRepository {
 
 				return ResultAsync.fromPromise(consentsQuery, mapError).andThen((consentRows) => {
 					const { ownerRow, parsedOwnerId, acquisitionChannel, addresses } = state
-					const consents = mapConsents(consentRows)
+					const consentsResult = mapConsents(consentRows)
+					if (consentsResult.isErr()) {
+						return errAsync(consentsResult.error)
+					}
 
 					const base = {
 						id: parsedOwnerId,
@@ -220,7 +231,7 @@ export class PgOwnerReadRepository implements OwnerReadRepository {
 						lineId: ownerRow.line_id,
 						acquisitionChannel: acquisitionChannel,
 						addresses: addresses,
-						consents: consents,
+						consents: consentsResult.value,
 						createdAt: ownerRow.created_at.toISOString(),
 						updatedAt: ownerRow.updated_at.toISOString(),
 					}
