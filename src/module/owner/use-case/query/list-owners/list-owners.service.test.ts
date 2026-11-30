@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test"
-import { type Result, type ResultAsync, err, errAsync, ok, okAsync } from "neverthrow"
+import { type Result, err, ok } from "neverthrow"
 
 import { RequestAbortedError, UnexpectedError } from "src/core/errors"
 import type { RequestContext } from "src/core/request-context"
@@ -87,7 +87,7 @@ function makeJuristicItem(overrides?: Partial<JuristicOwnerListItemRecord>): Jur
 }
 
 function createFakeDeps(options: {
-	readonly listResult?: ResultAsync<OwnerListPageRecord, RequestAbortedError | UnexpectedError>
+	readonly listResult?: Result<OwnerListPageRecord, RequestAbortedError | UnexpectedError>
 	readonly decryptResult?: Result<string, UnexpectedError>
 	readonly hashResult?: Result<string, UnexpectedError>
 }) {
@@ -101,14 +101,14 @@ function createFakeDeps(options: {
 	}
 
 	const ownerReadRepo: OwnerReadRepository = {
-		findActiveById() {
-			return okAsync(null)
+		async findActiveById() {
+			return ok(null)
 		},
-		listActive(ctx: RequestContext, filter: OwnerListFilter) {
+		async listActive(ctx: RequestContext, filter: OwnerListFilter) {
 			state.listCalls += 1
 			state.lastFilter = filter
 			state.seenCtx.push(ctx)
-			return options.listResult ?? okAsync({ totalItems: 0, items: [] })
+			return options.listResult ?? ok({ totalItems: 0, items: [] })
 		},
 	}
 
@@ -135,7 +135,7 @@ describe("ListOwnersService", () => {
 				const individual = makeIndividualItem()
 				const juristic = makeJuristicItem()
 				const { service, state } = createFakeDeps({
-					listResult: okAsync({ totalItems: 2, items: [individual, juristic] }),
+					listResult: ok({ totalItems: 2, items: [individual, juristic] }),
 				})
 				const ctx: RequestContext = { signal: new AbortController().signal }
 
@@ -155,7 +155,7 @@ describe("ListOwnersService", () => {
 			})
 
 			test("computes HMAC hash when search is an exact 13-digit string and skips hash otherwise", async () => {
-				const { service, state } = createFakeDeps({ listResult: okAsync({ totalItems: 0, items: [] }) })
+				const { service, state } = createFakeDeps({ listResult: ok({ totalItems: 0, items: [] }) })
 
 				await service.execute({ signal: new AbortController().signal }, makeRequest({ search: "1061234567296" }))
 
@@ -172,7 +172,7 @@ describe("ListOwnersService", () => {
 			})
 
 			test("computes pagination flags accurately including totalItems=0 and page > totalPages (hasPrev=false)", async () => {
-				const { service: emptyService } = createFakeDeps({ listResult: okAsync({ totalItems: 0, items: [] }) })
+				const { service: emptyService } = createFakeDeps({ listResult: ok({ totalItems: 0, items: [] }) })
 				const emptyRes = await emptyService.execute({ signal: new AbortController().signal }, makeRequest({ page: 1, limit: 20 }))
 				expect(emptyRes._unsafeUnwrap()).toMatchObject({
 					totalItems: 0,
@@ -181,7 +181,7 @@ describe("ListOwnersService", () => {
 					hasPrev: false,
 				})
 
-				const { service: middleService } = createFakeDeps({ listResult: okAsync({ totalItems: 25, items: [makeJuristicItem()] }) })
+				const { service: middleService } = createFakeDeps({ listResult: ok({ totalItems: 25, items: [makeJuristicItem()] }) })
 				const middleRes = await middleService.execute({ signal: new AbortController().signal }, makeRequest({ page: 2, limit: 10 }))
 				expect(middleRes._unsafeUnwrap()).toMatchObject({
 					totalItems: 25,
@@ -190,7 +190,7 @@ describe("ListOwnersService", () => {
 					hasPrev: true,
 				})
 
-				const { service: beyondService } = createFakeDeps({ listResult: okAsync({ totalItems: 25, items: [] }) })
+				const { service: beyondService } = createFakeDeps({ listResult: ok({ totalItems: 25, items: [] }) })
 				const beyondRes = await beyondService.execute({ signal: new AbortController().signal }, makeRequest({ page: 4, limit: 10 }))
 				expect(beyondRes._unsafeUnwrap()).toMatchObject({
 					totalItems: 25,
@@ -232,18 +232,18 @@ describe("ListOwnersService", () => {
 
 			test("propagates RequestAbortedError and UnexpectedError from read repository", async () => {
 				const aborted = new RequestAbortedError("Request aborted", new Error("aborted"))
-				const { service: abortSvc } = createFakeDeps({ listResult: errAsync(aborted) })
+				const { service: abortSvc } = createFakeDeps({ listResult: err(aborted) })
 				expect((await abortSvc.execute({ signal: new AbortController().signal }, makeRequest()))._unsafeUnwrapErr()).toBe(aborted)
 
 				const dbErr = new UnexpectedError("db down", new Error("ECONNREFUSED"))
-				const { service: errSvc } = createFakeDeps({ listResult: errAsync(dbErr) })
+				const { service: errSvc } = createFakeDeps({ listResult: err(dbErr) })
 				expect((await errSvc.execute({ signal: new AbortController().signal }, makeRequest()))._unsafeUnwrapErr()).toBe(dbErr)
 			})
 
 			test("returns UnexpectedError when decryption fails or decrypted INDIVIDUAL taxId is not 13 digits", async () => {
 				const decryptErr = new UnexpectedError("Failed to decrypt tax_id", new Error("bad tag"))
 				const { service: failSvc } = createFakeDeps({
-					listResult: okAsync({ totalItems: 1, items: [makeIndividualItem()] }),
+					listResult: ok({ totalItems: 1, items: [makeIndividualItem()] }),
 					decryptResult: err(decryptErr),
 				})
 				const failRes = await failSvc.execute({ signal: new AbortController().signal }, makeRequest())
@@ -253,7 +253,7 @@ describe("ListOwnersService", () => {
 				}
 
 				const { service: badFormatSvc } = createFakeDeps({
-					listResult: okAsync({ totalItems: 1, items: [makeIndividualItem()] }),
+					listResult: ok({ totalItems: 1, items: [makeIndividualItem()] }),
 					decryptResult: ok("12345-CORRUPT"),
 				})
 				const badFormatRes = await badFormatSvc.execute({ signal: new AbortController().signal }, makeRequest())

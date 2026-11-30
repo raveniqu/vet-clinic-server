@@ -1,4 +1,4 @@
-import type { ResultAsync } from "neverthrow"
+import type { Result } from "neverthrow"
 
 import type { RequestAbortedError, UnexpectedError } from "src/core/errors"
 import type { RequestContext } from "src/core/request-context"
@@ -117,6 +117,6 @@ export type OwnerListPageRecord = {
 }
 
 export interface OwnerReadRepository {
-	findActiveById(ctx: RequestContext, ownerId: number): ResultAsync<OwnerProfileRecord | null, RequestAbortedError | UnexpectedError>
-	listActive(ctx: RequestContext, filter: OwnerListFilter): ResultAsync<OwnerListPageRecord, RequestAbortedError | UnexpectedError>
+	findActiveById(ctx: RequestContext, ownerId: number): Promise<Result<OwnerProfileRecord | null, RequestAbortedError | UnexpectedError>>
+	listActive(ctx: RequestContext, filter: OwnerListFilter): Promise<Result<OwnerListPageRecord, RequestAbortedError | UnexpectedError>>
 }

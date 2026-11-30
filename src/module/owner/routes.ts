@@ -16,15 +16,18 @@ import {
 	type RegisterOwnerBody,
 	RegisterOwnerBodySchema,
 	type RegisterOwnerResponse,
+	UpdateOwnerBodySchema,
 } from "./contracts"
 import type { DeleteOwnerUseCase } from "./use-case/command/delete-owner/delete-owner.service"
 import type { RegisterOwnerRequest, RegisterOwnerUseCase } from "./use-case/command/register-owner/register-owner.service"
+import type { UpdateOwnerUseCase } from "./use-case/command/update-owner/update-owner.service"
 import type { GetOwnerByIdResult, GetOwnerByIdUseCase } from "./use-case/query/get-owner-by-id/get-owner-by-id.service"
 import type { ListOwnersRequest, ListOwnersResult, ListOwnersUseCase } from "./use-case/query/list-owners/list-owners.service"
 import type { OwnerListItemRecord, OwnerProfileAddressRecord, OwnerProfileConsentsRecord } from "./use-case/query/owner-read.repo"
 
 type OwnerRoutesDeps = {
 	readonly registerOwnerService: RegisterOwnerUseCase
+	readonly updateOwnerService: UpdateOwnerUseCase
 	readonly deleteOwnerService: DeleteOwnerUseCase
 	readonly getOwnerByIdService: GetOwnerByIdUseCase
 	readonly listOwnersService: ListOwnersUseCase
@@ -310,10 +313,11 @@ function toRegisterOwnerRequest(body: RegisterOwnerBody): RegisterOwnerRequest {
 	}
 }
 
-type OwnerRouteAction = "register" | "retrieve" | "list" | "delete"
+type OwnerRouteAction = "register" | "update" | "retrieve" | "list" | "delete"
 
 const ACTION_LOG_MESSAGES: Record<OwnerRouteAction, { readonly abort: string; readonly fail: string }> = {
 	register: { abort: "Owner registration aborted by client", fail: "Failed to register owner: {reason}" },
+	update: { abort: "Owner update aborted by client", fail: "Failed to update owner: {reason}" },
 	retrieve: { abort: "Owner retrieval aborted by client", fail: "Failed to retrieve owner: {reason}" },
 	list: { abort: "Owner listing aborted by client", fail: "Failed to list owners: {reason}" },
 	delete: { abort: "Owner deletion aborted by client", fail: "Failed to delete owner: {reason}" },
@@ -411,6 +415,44 @@ export function createOwnerRoutes(deps: OwnerRoutesDeps) {
 				)
 			},
 			{ params: OwnerIdParamsSchema }
+		)
+		.put(
+			"/api/v1/owners/:id",
+			async ({ params, body, set, ctx }): Promise<ErrorResponseBody | undefined> => {
+				const ownerId = parseCanonicalPositiveInt(params.id)
+				if (ownerId === null) {
+					set.status = 400
+					return { error_message: "Invalid owner id." }
+				}
+
+				const result = await deps.updateOwnerService.execute(ctx, {
+					...toRegisterOwnerRequest(body),
+					ownerId: ownerId,
+				})
+
+				return result.match<ErrorResponseBody | undefined>(
+					() => {
+						set.status = 204
+						return undefined
+					},
+					(error) => {
+						if (error instanceof DomainValidationError) {
+							set.status = 422
+							return { error_message: error.message }
+						}
+						if (error instanceof NotFoundError) {
+							set.status = 404
+							return { error_message: error.message }
+						}
+						if (error instanceof ConflictError) {
+							set.status = 409
+							return { error_message: error.message }
+						}
+						return handleAbortOrUnexpected(error, "update", set)
+					}
+				)
+			},
+			{ params: OwnerIdParamsSchema, body: UpdateOwnerBodySchema }
 		)
 		.delete(
 			"/api/v1/owners/:id",

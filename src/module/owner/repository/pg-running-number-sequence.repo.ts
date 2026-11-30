@@ -1,5 +1,5 @@
 import { type Transaction, sql } from "kysely"
-import { ResultAsync, errAsync, okAsync } from "neverthrow"
+import { type Result, ResultAsync, err } from "neverthrow"
 
 import { UnexpectedError, mapPgError } from "src/core/errors"
 import type { RequestContext } from "src/core/request-context"
@@ -22,7 +22,7 @@ export class PgRunningNumberSequenceRepository implements RunningNumberSequenceR
 		this.tx = tx
 	}
 
-	nextNumber(_ctx: RequestContext, prefix: string, sequenceDate: string): ResultAsync<number, UnexpectedError> {
+	async nextNumber(_ctx: RequestContext, prefix: string, sequenceDate: string): Promise<Result<number, UnexpectedError>> {
 		const query = this.tx
 			.insertInto("running_number_sequences")
 			.values({
@@ -38,11 +38,11 @@ export class PgRunningNumberSequenceRepository implements RunningNumberSequenceR
 			.returning("last_number")
 			.executeTakeFirstOrThrow()
 
-		return ResultAsync.fromPromise(query, toUnexpectedError).andThen((row) =>
-			parseSafePositiveInt8(row.last_number, "running_number_sequences.last_number").match(
-				(value) => okAsync(value),
-				(error) => errAsync(error)
-			)
-		)
+		const rowResult = await ResultAsync.fromPromise(query, toUnexpectedError)
+		if (rowResult.isErr()) {
+			return err(rowResult.error)
+		}
+
+		return parseSafePositiveInt8(rowResult.value.last_number, "running_number_sequences.last_number")
 	}
 }

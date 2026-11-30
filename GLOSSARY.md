@@ -9,7 +9,7 @@ The shared development environment hosted on the VPS, used by engineers and by t
 _Avoid_: dev server, the server, staging
 
 **Owner**:
-An individual person (`INDIVIDUAL`) or juristic organization (`JURISTIC`) registered as a pet's owner.
+An individual person (`INDIVIDUAL`) or juristic organization (`JURISTIC`) registered as a pet's owner; its type (`INDIVIDUAL` or `JURISTIC`) is immutable after registration.
 _Avoid_: Client, Customer
 
 **Owner Code**:
@@ -21,7 +21,7 @@ The 13-digit identifier of an **Owner** — a Thai National ID for `INDIVIDUAL` 
 _Avoid_: National ID, Citizen ID
 
 **PDPA Consent**:
-An immutable append-only opt-in or opt-out record for an **Owner** across five categories; `PRIVACY_POLICY` must be granted at registration.
+An immutable append-only opt-in or opt-out record for an **Owner** across five categories; `PRIVACY_POLICY` must remain granted from registration onward, and new records are appended only when a category's choice changes.
 _Avoid_: Consent Flag
 
 **Default Address**:

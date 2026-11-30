@@ -1,7 +1,7 @@
 import { describe, expect, test } from "bun:test"
 import { AsyncLocalStorage } from "node:async_hooks"
 import { type LogRecord, configure, reset } from "@logtape/logtape"
-import { type Result, type ResultAsync, err, errAsync, ok, okAsync } from "neverthrow"
+import { type Result, err, ok } from "neverthrow"
 
 import { ConflictError, DomainValidationError, RequestAbortedError, UnexpectedError } from "src/core/errors"
 import type { RequestContext } from "src/core/request-context"
@@ -92,8 +92,8 @@ type FakeState = {
 
 function createFakeDeps(options: {
 	readonly nowIso: string
-	readonly nextSequence?: ResultAsync<number, UnexpectedError>
-	readonly createOwnerResult?: ResultAsync<number, ConflictError | UnexpectedError>
+	readonly nextSequence?: Result<number, UnexpectedError>
+	readonly createOwnerResult?: Result<number, ConflictError | UnexpectedError>
 	readonly cipherEncryptResult?: Result<string, UnexpectedError>
 	readonly cipherHashResult?: Result<string, UnexpectedError>
 }) {
@@ -112,23 +112,29 @@ function createFakeDeps(options: {
 	}
 
 	const sequences: RunningNumberSequenceRepository = {
-		nextNumber(ctx: RequestContext, prefix: string, sequenceDate: string) {
+		async nextNumber(ctx: RequestContext, prefix: string, sequenceDate: string) {
 			state.seenCtx.push(ctx)
 			state.sequencePrefix = prefix
 			state.sequenceDate = sequenceDate
-			return options.nextSequence ?? okAsync(1)
+			return options.nextSequence ?? ok(1)
 		},
 	}
 
 	const owners: OwnerRepository = {
-		create(ctx: RequestContext, owner: Owner, ownerCode: string) {
+		async create(ctx: RequestContext, owner: Owner, ownerCode: string) {
 			state.seenCtx.push(ctx)
 			state.createdOwner = owner
 			state.createdOwnerCode = ownerCode
-			return options.createOwnerResult ?? okAsync(42)
+			return options.createOwnerResult ?? ok(42)
 		},
-		softDeleteActive() {
-			return okAsync(false)
+		async softDeleteActive() {
+			return ok(false)
+		},
+		async findActiveForUpdate() {
+			return ok(null)
+		},
+		async applyUpdate() {
+			return ok(undefined)
 		},
 	}
 
@@ -263,7 +269,7 @@ describe("RegisterOwnerService", () => {
 			test("formats sequence numbers >= 10000 without truncation", async () => {
 				const { service, state } = createFakeDeps({
 					nowIso: "2026-11-28T10:00:00.000Z",
-					nextSequence: okAsync(10000),
+					nextSequence: ok(10000),
 				})
 				const ctx: RequestContext = { signal: new AbortController().signal }
 
@@ -292,7 +298,7 @@ describe("RegisterOwnerService", () => {
 				const conflict = new ConflictError("An active owner with this tax_id already exists.", "uniq_owners_tax_id_juristic_live")
 				const { service, state } = createFakeDeps({
 					nowIso: "2026-11-28T10:00:00.000Z",
-					createOwnerResult: errAsync(conflict),
+					createOwnerResult: err(conflict),
 				})
 
 				const result = await service.execute({ signal: new AbortController().signal }, makeValidJuristicRequest())
@@ -340,7 +346,7 @@ describe("RegisterOwnerService", () => {
 				const seqError = new UnexpectedError("sequence failed", new Error("db down"))
 				const { service, state } = createFakeDeps({
 					nowIso: "2026-11-28T10:00:00.000Z",
-					nextSequence: errAsync(seqError),
+					nextSequence: err(seqError),
 				})
 
 				const result = await service.execute({ signal: new AbortController().signal }, makeValidJuristicRequest())

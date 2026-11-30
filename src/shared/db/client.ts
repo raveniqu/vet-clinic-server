@@ -85,20 +85,26 @@ function toError(cause: unknown): Error {
 	return cause instanceof Error ? cause : new Error(String(cause))
 }
 
-function pingPools(db: DbPools): ResultAsync<void, Error> {
+async function pingPools(db: DbPools): Promise<Result<void, Error>> {
 	const ping = Promise.all([sql`SELECT 1`.execute(db.rw), sql`SELECT 1`.execute(db.ro)])
-	return ResultAsync.fromPromise(ping, toError).map(() => undefined)
+	const res = await ResultAsync.fromPromise(ping, toError)
+	if (res.isErr()) {
+		return err(res.error)
+	}
+	return ok(undefined)
 }
 
-function assertRoReadOnly(db: DbPools): ResultAsync<void, Error> {
+async function assertRoReadOnly(db: DbPools): Promise<Result<void, Error>> {
 	const show = sql<{ default_transaction_read_only: string }>`SHOW default_transaction_read_only`.execute(db.ro)
-	return ResultAsync.fromPromise(show, toError).andThen((res) => {
-		const value = res.rows[0]?.default_transaction_read_only
-		if (value !== "on") {
-			return err(new Error(`db.ro must run default_transaction_read_only=on, got ${value ?? "nothing"}`))
-		}
-		return ok(undefined)
-	})
+	const res = await ResultAsync.fromPromise(show, toError)
+	if (res.isErr()) {
+		return err(res.error)
+	}
+	const value = res.value.rows[0]?.default_transaction_read_only
+	if (value !== "on") {
+		return err(new Error(`db.ro must run default_transaction_read_only=on, got ${value ?? "nothing"}`))
+	}
+	return ok(undefined)
 }
 
 export type RetryOptions = {
@@ -118,7 +124,7 @@ const DEFAULT_RETRY: RetryOptions = {
 }
 
 // Retries probe with backoff until it succeeds or the hard deadline passes. Each attempt is capped by the remaining time, so the deadline holds even when a probe hangs.
-export async function retryUntilReady(probe: () => ResultAsync<void, Error>, opts: RetryOptions = DEFAULT_RETRY): Promise<Result<void, Error>> {
+export async function retryUntilReady(probe: () => Promise<Result<void, Error>>, opts: RetryOptions = DEFAULT_RETRY): Promise<Result<void, Error>> {
 	const deadline = opts.now() + opts.deadlineMs
 	let backoffMs = opts.initialBackoffMs
 

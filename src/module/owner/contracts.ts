@@ -80,6 +80,7 @@ export const RegisterJuristicOwnerBodySchema = t.Object(
 )
 
 export const RegisterOwnerBodySchema = t.Union([RegisterIndividualOwnerBodySchema, RegisterJuristicOwnerBodySchema])
+export const UpdateOwnerBodySchema = RegisterOwnerBodySchema
 
 export const RegisterOwnerResponseSchema = t.Object(
 	{
