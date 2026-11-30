@@ -9,7 +9,7 @@ import type { UnitOfWork } from "src/core/unit-of-work"
 import type { OwnerDbSnapshot, OwnerUpdatePlan } from "src/module/owner/domain/owner.domain"
 import type { OwnerRepository, OwnerUnitOfWorkRepos, RunningNumberSequenceRepository } from "src/module/owner/domain/owner.repo"
 import type { TaxIdCipher } from "src/module/owner/domain/tax-id-cipher"
-import type { Clock } from "src/module/owner/use-case/command/register-owner/register-owner.service"
+import type { Clock } from "src/module/owner/use-case/command/owner-command"
 import { type UpdateOwnerRequest, UpdateOwnerService } from "./update-owner.service"
 
 function makeIndividualSnapshot(): OwnerDbSnapshot {

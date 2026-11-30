@@ -4,44 +4,16 @@ import { type Result, err, ok } from "neverthrow"
 import { type ConflictError, type DomainValidationError, RequestAbortedError, type UnexpectedError } from "src/core/errors"
 import type { RequestContext } from "src/core/request-context"
 import type { UnitOfWork } from "src/core/unit-of-work"
-import type { OwnerAddressesInput } from "src/module/owner/domain/owner-addresses.vo"
-import type { InitialOwnerConsentsInput } from "src/module/owner/domain/owner-consents.vo"
-import { type AcquisitionChannel, type IndividualOwnerPrefix, type JuristicOwnerPrefix, Owner, type OwnerGender } from "src/module/owner/domain/owner.domain"
+import { Owner } from "src/module/owner/domain/owner.domain"
 import type { OwnerUnitOfWorkRepos } from "src/module/owner/domain/owner.repo"
 import type { TaxIdCipher } from "src/module/owner/domain/tax-id-cipher"
+import { type Clock, type OwnerCommandIndividualPayload, type OwnerCommandJuristicPayload, toBangkokDateParts } from "src/module/owner/use-case/command/owner-command"
 
-export type Clock = {
-	now(): Date
-}
+export type { Clock }
 
-export type RegisterIndividualOwnerRequest = {
-	readonly type: "INDIVIDUAL"
-	readonly prefix: IndividualOwnerPrefix
-	readonly firstName: string
-	readonly lastName: string
-	readonly taxId: string
-	readonly dateOfBirth: string
-	readonly gender: OwnerGender
-	readonly phoneNo: string
-	readonly email?: string | null
-	readonly lineId?: string | null
-	readonly acquisitionChannel: AcquisitionChannel
-	readonly addresses: OwnerAddressesInput
-	readonly consents: InitialOwnerConsentsInput
-}
+export type RegisterIndividualOwnerRequest = OwnerCommandIndividualPayload
 
-export type RegisterJuristicOwnerRequest = {
-	readonly type: "JURISTIC"
-	readonly prefix: JuristicOwnerPrefix
-	readonly firstName: string
-	readonly taxId: string
-	readonly phoneNo: string
-	readonly email?: string | null
-	readonly lineId?: string | null
-	readonly acquisitionChannel: AcquisitionChannel
-	readonly addresses: OwnerAddressesInput
-	readonly consents: InitialOwnerConsentsInput
-}
+export type RegisterJuristicOwnerRequest = OwnerCommandJuristicPayload
 
 export type RegisterOwnerRequest = RegisterIndividualOwnerRequest | RegisterJuristicOwnerRequest
 
@@ -56,24 +28,6 @@ export interface RegisterOwnerUseCase {
 }
 
 const logger = getLogger(["app", "owner"])
-
-const BANGKOK_DATE_FORMATTER = new Intl.DateTimeFormat("en-US", {
-	timeZone: "Asia/Bangkok",
-	year: "numeric",
-	month: "2-digit",
-	day: "2-digit",
-})
-
-export function toBangkokDateParts(date: Date): { readonly isoDate: string; readonly compactDate: string } {
-	const parts = BANGKOK_DATE_FORMATTER.formatToParts(date)
-	const year = parts.find((p) => p.type === "year")?.value ?? ""
-	const month = parts.find((p) => p.type === "month")?.value ?? ""
-	const day = parts.find((p) => p.type === "day")?.value ?? ""
-	return {
-		isoDate: `${year}-${month}-${day}`,
-		compactDate: `${year}${month}${day}`,
-	}
-}
 
 function formatOwnerCode(compactDate: string, sequenceNumber: number): string {
 	return `OWN-${compactDate}-${String(sequenceNumber).padStart(4, "0")}`

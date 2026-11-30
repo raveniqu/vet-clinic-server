@@ -7,8 +7,8 @@ import type { RequestContext } from "src/core/request-context"
 import { AesGcmTaxIdCipher } from "src/module/owner/aes-gcm-tax-id-cipher"
 import type { OwnerUnitOfWorkRepos } from "src/module/owner/domain/owner.repo"
 import { DeleteOwnerService } from "src/module/owner/use-case/command/delete-owner/delete-owner.service"
+import type { Clock } from "src/module/owner/use-case/command/owner-command"
 import {
-	type Clock,
 	type RegisterIndividualOwnerRequest,
 	type RegisterJuristicOwnerRequest,
 	RegisterOwnerService,
@@ -163,27 +163,39 @@ describe("PgOwnerRepository update & UpdateOwnerService (Postgres integration)",
 
 				const afterSameTaxRow = await pg.db
 					.selectFrom("owners")
-					.select(["code", "tax_id", "tax_id_hash", "created_at", "updated_at"])
+					.select(["code", "tax_id", "tax_id_hash", "date_of_birth", "created_at", "updated_at"])
 					.where("id", "=", String(indId))
 					.executeTakeFirstOrThrow()
 				expect(afterSameTaxRow.code).toBe(beforeIndRow.code)
 				expect(afterSameTaxRow.created_at.getTime()).toBe(beforeIndRow.created_at.getTime())
 				expect(afterSameTaxRow.tax_id).toBe(beforeIndRow.tax_id)
 				expect(afterSameTaxRow.tax_id_hash).toBe(beforeIndRow.tax_id_hash)
+				expect(afterSameTaxRow.date_of_birth?.toISOString().slice(0, 10)).toBe("1992-02-29")
 				expect(afterSameTaxRow.updated_at.getTime()).toBeGreaterThanOrEqual(beforeIndRow.updated_at.getTime())
 
 				const res2 = await services.update.execute(ctx, { ...updateSameTaxId, taxId: "1234567890123" })
 				expect(res2.isOk()).toBe(true)
 
-				const afterChangedTaxRow = await pg.db.selectFrom("owners").select(["tax_id", "tax_id_hash"]).where("id", "=", String(indId)).executeTakeFirstOrThrow()
+				const afterChangedTaxRow = await pg.db
+					.selectFrom("owners")
+					.select(["tax_id", "tax_id_hash", "updated_at"])
+					.where("id", "=", String(indId))
+					.executeTakeFirstOrThrow()
 				expect(afterChangedTaxRow.tax_id).not.toBe(beforeIndRow.tax_id)
 				expect(afterChangedTaxRow.tax_id_hash).not.toBe(beforeIndRow.tax_id_hash)
+
+				await Bun.sleep(15)
+				const indNoop = await services.update.execute(ctx, { ...updateSameTaxId, taxId: "1234567890123" })
+				expect(indNoop.isOk()).toBe(true)
+				const afterIndNoopRow = await pg.db.selectFrom("owners").select("updated_at").where("id", "=", String(indId)).executeTakeFirstOrThrow()
+				expect(afterIndNoopRow.updated_at.getTime()).toBe(afterChangedTaxRow.updated_at.getTime())
 
 				const indProfile = await services.read.findActiveById(ctx, indId)
 				expect(indProfile.isOk()).toBe(true)
 				if (indProfile.isOk() && indProfile.value !== null && indProfile.value.type === "INDIVIDUAL") {
 					const decrypted = cipher.decrypt(indProfile.value.taxId)
 					expect(decrypted.isOk() && decrypted.value).toBe("1234567890123")
+					expect(indProfile.value.dateOfBirth).toBe("1992-02-29")
 					expect(indProfile.value.email).toBe("somying@example.com")
 					expect(indProfile.value.lineId).toBe("SomYing.Line")
 				}
@@ -614,11 +626,71 @@ describe("PgOwnerRepository update & UpdateOwnerService (Postgres integration)",
 				const ownerId = reg.value.id
 
 				const [putA, putB] = await Promise.all([
-					services.update.execute(ctx, { ...makeJuristicRegisterRequest(), ownerId: ownerId, firstName: "Update A" }),
-					services.update.execute(ctx, { ...makeJuristicRegisterRequest(), ownerId: ownerId, firstName: "Update B" }),
+					services.update.execute(ctx, {
+						...makeJuristicRegisterRequest(),
+						ownerId: ownerId,
+						firstName: "Update A",
+						addresses: {
+							residential: {
+								isDefault: false,
+								addressLine: "1/1 Res A",
+								subdistrict: "Sub",
+								district: "Dist",
+								province: "Prov",
+								postalCode: "10110",
+							},
+							billing: {
+								isDefault: true,
+								addressLine: "2/2 Bil A",
+								subdistrict: "SubB",
+								district: "DistB",
+								province: "ProvB",
+								postalCode: "10200",
+							},
+						},
+						consents: {
+							privacyPolicy: true,
+							marketing: true,
+							appointment: false,
+							media: false,
+							research: false,
+						},
+					}),
+					services.update.execute(ctx, {
+						...makeJuristicRegisterRequest(),
+						ownerId: ownerId,
+						firstName: "Update B",
+						addresses: {
+							residential: {
+								isDefault: true,
+								addressLine: "1/1 Res B",
+								subdistrict: "Sub",
+								district: "Dist",
+								province: "Prov",
+								postalCode: "10110",
+							},
+							billing: null,
+						},
+						consents: {
+							privacyPolicy: true,
+							marketing: true,
+							appointment: false,
+							media: false,
+							research: false,
+						},
+					}),
 				])
 				expect(putA.isOk()).toBe(true)
 				expect(putB.isOk()).toBe(true)
+
+				const marketingRows = await pg.db
+					.selectFrom("owner_consents")
+					.select(["id", "is_granted"])
+					.where("owner_id", "=", String(ownerId))
+					.where("type", "=", "MARKETING")
+					.execute()
+				expect(marketingRows).toHaveLength(2)
+				expect(marketingRows.filter((row) => row.is_granted)).toHaveLength(1)
 
 				const failingUow = new KyselyUnitOfWork<OwnerUnitOfWorkRepos>(pg.db, (tx) => {
 					const repo = new PgOwnerRepository(tx)

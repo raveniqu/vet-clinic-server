@@ -7,18 +7,13 @@ import type { UnitOfWork } from "src/core/unit-of-work"
 import { Owner } from "src/module/owner/domain/owner.domain"
 import type { OwnerUnitOfWorkRepos } from "src/module/owner/domain/owner.repo"
 import type { TaxIdCipher } from "src/module/owner/domain/tax-id-cipher"
-import {
-	type Clock,
-	type RegisterIndividualOwnerRequest,
-	type RegisterJuristicOwnerRequest,
-	toBangkokDateParts,
-} from "src/module/owner/use-case/command/register-owner/register-owner.service"
+import { type Clock, type OwnerCommandIndividualPayload, type OwnerCommandJuristicPayload, toBangkokDateParts } from "src/module/owner/use-case/command/owner-command"
 
-export type UpdateIndividualOwnerRequest = RegisterIndividualOwnerRequest & {
+export type UpdateIndividualOwnerRequest = OwnerCommandIndividualPayload & {
 	readonly ownerId: number
 }
 
-export type UpdateJuristicOwnerRequest = RegisterJuristicOwnerRequest & {
+export type UpdateJuristicOwnerRequest = OwnerCommandJuristicPayload & {
 	readonly ownerId: number
 }
 
