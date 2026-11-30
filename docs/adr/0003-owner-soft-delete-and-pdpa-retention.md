@@ -18,6 +18,6 @@ All live uniqueness indexes on `owners` (`code`, `tax_id_hash`, juristic `tax_id
 ## Consequences
 
 - Returning people or organizations must be registered as a new owner record (receiving a new `id` and `owner_code`); soft-deleted rows are never restored.
-- All active read queries (`GET /api/v1/owners`, `GET /api/v1/owners/{id}`) and writes (`PUT /api/v1/owners/{id}`) must continue filtering `deleted_at IS NULL` on `owners` and `owner_addresses`.
+- All active read queries (`GET /api/v1/owners`, `GET /api/v1/owners/{id}`) and future writes (such as `PUT /api/v1/owners/{id}`) must filter `deleted_at IS NULL` on `owners` and `owner_addresses`.
 - `owner_addresses.is_default` must always be cleared alongside `deleted_at` so `uniq_owner_default_address` stays clean.
 - When child modules (`pets`, `appointments`, `invoices`) are introduced, `DeleteOwnerService` will add a pre-delete blocking-records check inside the same transaction after acquiring the `FOR UPDATE` lock on `owners` and return `409 Conflict` if active blocking records exist.
