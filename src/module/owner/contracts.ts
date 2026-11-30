@@ -91,7 +91,7 @@ export const RegisterOwnerResponseSchema = t.Object(
 export type RegisterOwnerBody = typeof RegisterOwnerBodySchema.static
 export type RegisterOwnerResponse = typeof RegisterOwnerResponseSchema.static
 
-export const GetOwnerParamsSchema = t.Object({
+export const OwnerIdParamsSchema = t.Object({
 	id: t.String(),
 })
 

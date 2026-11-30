@@ -6,6 +6,7 @@ import type { Owner } from "./owner.domain"
 
 export interface OwnerRepository {
 	create(ctx: RequestContext, owner: Owner, ownerCode: string): ResultAsync<number, ConflictError | UnexpectedError>
+	softDeleteActive(ctx: RequestContext, ownerId: number): ResultAsync<boolean, UnexpectedError>
 }
 
 export interface RunningNumberSequenceRepository {

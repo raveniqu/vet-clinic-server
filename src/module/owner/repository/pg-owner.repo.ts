@@ -16,6 +16,11 @@ const OWNER_CONFLICT_MESSAGES: Record<string, string> = {
 	uniq_owners_line_id_live: "An active owner with this line_id already exists.",
 }
 
+function mapUnexpectedPgError(error: unknown): UnexpectedError {
+	const mapped = mapPgError(error)
+	return mapped instanceof UnexpectedError ? mapped : new UnexpectedError(mapped.message, error)
+}
+
 function mapOwnerWriteError(error: unknown): ConflictError | UnexpectedError {
 	const mapped = mapPgError(error)
 	if (mapped instanceof ConflictError && mapped.constraint !== null) {
@@ -25,7 +30,7 @@ function mapOwnerWriteError(error: unknown): ConflictError | UnexpectedError {
 		}
 		return new UnexpectedError(mapped.message, error)
 	}
-	return mapped instanceof UnexpectedError ? mapped : new UnexpectedError(mapped.message, error)
+	return mapUnexpectedPgError(error)
 }
 
 export class PgOwnerRepository implements OwnerRepository {
@@ -87,5 +92,42 @@ export class PgOwnerRepository implements OwnerRepository {
 
 				return ResultAsync.fromPromise(this.tx.insertInto("owner_consents").values(consentRows).execute(), mapOwnerWriteError).map(() => ownerId)
 			})
+	}
+
+	softDeleteActive(_ctx: RequestContext, ownerId: number): ResultAsync<boolean, UnexpectedError> {
+		const idText = String(ownerId)
+
+		const lockQuery = this.tx.selectFrom("owners").select("id").where("id", "=", idText).where("deleted_at", "is", null).forUpdate().executeTakeFirst()
+
+		return ResultAsync.fromPromise(lockQuery, mapUnexpectedPgError).andThen((row) => {
+			if (row === undefined) {
+				return okAsync(false)
+			}
+
+			const deleteAddresses = this.tx
+				.updateTable("owner_addresses")
+				.set({
+					is_default: false,
+					deleted_at: sql<Date>`NOW()`,
+					updated_at: sql<Date>`NOW()`,
+				})
+				.where("owner_id", "=", idText)
+				.where("deleted_at", "is", null)
+				.execute()
+
+			return ResultAsync.fromPromise(deleteAddresses, mapUnexpectedPgError).andThen(() => {
+				const deleteOwner = this.tx
+					.updateTable("owners")
+					.set({
+						deleted_at: sql<Date>`NOW()`,
+						updated_at: sql<Date>`NOW()`,
+					})
+					.where("id", "=", idText)
+					.where("deleted_at", "is", null)
+					.execute()
+
+				return ResultAsync.fromPromise(deleteOwner, mapUnexpectedPgError).map(() => true)
+			})
+		})
 	}
 }

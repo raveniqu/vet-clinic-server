@@ -27,3 +27,11 @@ _Avoid_: Consent Flag
 **Default Address**:
 The single active primary address (either residential or billing) designated for an **Owner**; an **Owner** has at most one.
 _Avoid_: Primary Address, Main Address
+
+**Active Owner**:
+An **Owner** currently visible to clinic operations and searches whose unique identifiers remain reserved.
+_Avoid_: Live Owner
+
+**Soft Delete**:
+The one-way removal of an **Owner** and their addresses (including clearing any **Default Address**) that hides them from clinic operations, frees their **Tax ID** and contact identifiers for re-registration as a new **Owner**, and preserves their immutable **PDPA Consent** history.
+_Avoid_: Archive, Purge, Hard Delete

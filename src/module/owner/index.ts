@@ -8,6 +8,7 @@ import { PgOwnerReadRepository } from "./repository/pg-owner-read.repo"
 import { PgOwnerRepository } from "./repository/pg-owner.repo"
 import { PgRunningNumberSequenceRepository } from "./repository/pg-running-number-sequence.repo"
 import { type OwnerRoutes, createOwnerRoutes } from "./routes"
+import { DeleteOwnerService } from "./use-case/command/delete-owner/delete-owner.service"
 import { type Clock, RegisterOwnerService } from "./use-case/command/register-owner/register-owner.service"
 import { GetOwnerByIdService } from "./use-case/query/get-owner-by-id/get-owner-by-id.service"
 import { ListOwnersService } from "./use-case/query/list-owners/list-owners.service"
@@ -30,11 +31,13 @@ export function createOwnerModule(deps: OwnerModuleDeps) {
 		hmacKey: deps.taxIdHmacKey,
 	})
 	const registerOwnerService = new RegisterOwnerService(uow, deps.clock, taxIdCipher)
+	const deleteOwnerService = new DeleteOwnerService(uow)
 	const ownerReadRepo = new PgOwnerReadRepository(deps.roDb)
 	const getOwnerByIdService = new GetOwnerByIdService(ownerReadRepo, taxIdCipher)
 	const listOwnersService = new ListOwnersService(ownerReadRepo, taxIdCipher)
 	const routes = createOwnerRoutes({
 		registerOwnerService: registerOwnerService,
+		deleteOwnerService: deleteOwnerService,
 		getOwnerByIdService: getOwnerByIdService,
 		listOwnersService: listOwnersService,
 	})

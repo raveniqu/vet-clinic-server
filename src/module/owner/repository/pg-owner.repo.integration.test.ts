@@ -14,6 +14,7 @@ import {
 } from "src/module/owner/use-case/command/register-owner/register-owner.service"
 import { KyselyUnitOfWork } from "src/shared/db/kysely-uow"
 import { type TestPostgres, startTestPostgres } from "src/shared/db/pg-testcontainer"
+import { PgOwnerReadRepository } from "./pg-owner-read.repo"
 import { PgOwnerRepository } from "./pg-owner.repo"
 import { PgRunningNumberSequenceRepository } from "./pg-running-number-sequence.repo"
 
@@ -404,6 +405,320 @@ describe("PgOwnerRepository & PgRunningNumberSequenceRepository (Postgres integr
 			expect(res.isErr()).toBe(true)
 			const seqRows = await pg.db.selectFrom("running_number_sequences").selectAll().execute()
 			expect(seqRows).toHaveLength(0)
+		})
+	})
+})
+
+describe("PgOwnerRepository.softDeleteActive (Postgres integration)", () => {
+	function createUow() {
+		return new KyselyUnitOfWork<OwnerUnitOfWorkRepos>(pg.db, (tx) => ({
+			owners: new PgOwnerRepository(tx),
+			sequences: new PgRunningNumberSequenceRepository(tx),
+		}))
+	}
+
+	describe("Happy cases", () => {
+		test("soft-deletes active INDIVIDUAL and JURISTIC owners and active addresses with matching NOW() while leaving owner_consents untouched", async () => {
+			const registerService = createService("2026-11-28T10:00:00.000Z")
+			const individualRes = await registerService.execute(
+				makeCtx(),
+				makeIndividualRequest({
+					addresses: {
+						residential: {
+							isDefault: false,
+							addressLine: "88/12 Res",
+							subdistrict: "Sub1",
+							district: "Dist1",
+							province: "Prov1",
+							postalCode: "10110",
+						},
+						billing: {
+							isDefault: true,
+							addressLine: "99/99 Bill",
+							subdistrict: "Sub2",
+							district: "Dist2",
+							province: "Prov2",
+							postalCode: "10200",
+						},
+					},
+				})
+			)
+			const juristicRes = await registerService.execute(makeCtx(), makeJuristicRequest({}))
+			expect(individualRes.isOk()).toBe(true)
+			expect(juristicRes.isOk()).toBe(true)
+			if (individualRes.isErr() || juristicRes.isErr()) {
+				return
+			}
+
+			const individualId = individualRes.value.id
+			const juristicId = juristicRes.value.id
+			const consentsBefore = await pg.db
+				.selectFrom("owner_consents")
+				.selectAll()
+				.where("owner_id", "in", [String(individualId), String(juristicId)])
+				.orderBy("id", "asc")
+				.execute()
+
+			const uow = createUow()
+			const delInd = await uow.run(async (repos) => repos.owners.softDeleteActive(makeCtx(), individualId))
+			const delJur = await uow.run(async (repos) => repos.owners.softDeleteActive(makeCtx(), juristicId))
+
+			expect(delInd.isOk() && delInd.value).toBe(true)
+			expect(delJur.isOk() && delJur.value).toBe(true)
+
+			for (const ownerId of [individualId, juristicId]) {
+				const ownerRow = await pg.db.selectFrom("owners").select(["deleted_at", "updated_at"]).where("id", "=", String(ownerId)).executeTakeFirstOrThrow()
+				expect(ownerRow.deleted_at).toBeInstanceOf(Date)
+				const deletedAt = ownerRow.deleted_at
+				if (deletedAt === null) {
+					throw new Error("Expected owners.deleted_at to be set")
+				}
+				expect(ownerRow.updated_at.getTime()).toBe(deletedAt.getTime())
+
+				const addrRows = await pg.db.selectFrom("owner_addresses").select(["is_default", "deleted_at", "updated_at"]).where("owner_id", "=", String(ownerId)).execute()
+				expect(addrRows.length).toBeGreaterThanOrEqual(1)
+				for (const addr of addrRows) {
+					expect(addr.is_default).toBe(false)
+					expect(addr.deleted_at?.getTime()).toBe(deletedAt.getTime())
+					expect(addr.updated_at.getTime()).toBe(deletedAt.getTime())
+				}
+			}
+
+			const consentsAfter = await pg.db
+				.selectFrom("owner_consents")
+				.selectAll()
+				.where("owner_id", "in", [String(individualId), String(juristicId)])
+				.orderBy("id", "asc")
+				.execute()
+			expect(consentsAfter).toEqual(consentsBefore)
+		})
+
+		test("preserves original timestamps on previously soft-deleted addresses and handles owners with zero active addresses", async () => {
+			const registerService = createService("2026-11-28T10:00:00.000Z")
+			const firstRes = await registerService.execute(
+				makeCtx(),
+				makeJuristicRequest({
+					addresses: {
+						residential: {
+							isDefault: false,
+							addressLine: "1/1 Res",
+							subdistrict: "Sub1",
+							district: "Dist1",
+							province: "Prov1",
+							postalCode: "10110",
+						},
+						billing: {
+							isDefault: true,
+							addressLine: "2/2 Bill",
+							subdistrict: "Sub2",
+							district: "Dist2",
+							province: "Prov2",
+							postalCode: "10200",
+						},
+					},
+				})
+			)
+			const zeroAddrOwnerRes = await registerService.execute(
+				makeCtx(),
+				makeJuristicRequest({
+					taxId: "0215568005099",
+					phoneNo: "0870957199",
+					email: "zero@siampet.co.th",
+					lineId: "zero.line",
+				})
+			)
+			expect(firstRes.isOk()).toBe(true)
+			expect(zeroAddrOwnerRes.isOk()).toBe(true)
+			if (firstRes.isErr() || zeroAddrOwnerRes.isErr()) {
+				return
+			}
+
+			const historicalTs = new Date("2025-01-01T00:00:00.000Z")
+			await pg.db
+				.updateTable("owner_addresses")
+				.set({ deleted_at: historicalTs, updated_at: historicalTs })
+				.where("owner_id", "=", String(firstRes.value.id))
+				.where("type", "=", "RESIDENTIAL")
+				.execute()
+
+			await pg.db
+				.updateTable("owner_addresses")
+				.set({ is_default: false, deleted_at: historicalTs, updated_at: historicalTs })
+				.where("owner_id", "=", String(zeroAddrOwnerRes.value.id))
+				.execute()
+
+			const uow = createUow()
+			const delFirst = await uow.run(async (repos) => repos.owners.softDeleteActive(makeCtx(), firstRes.value.id))
+			const delZero = await uow.run(async (repos) => repos.owners.softDeleteActive(makeCtx(), zeroAddrOwnerRes.value.id))
+
+			expect(delFirst.isOk() && delFirst.value).toBe(true)
+			expect(delZero.isOk() && delZero.value).toBe(true)
+
+			const oldResAddr = await pg.db
+				.selectFrom("owner_addresses")
+				.select(["deleted_at", "updated_at"])
+				.where("owner_id", "=", String(firstRes.value.id))
+				.where("type", "=", "RESIDENTIAL")
+				.executeTakeFirstOrThrow()
+			expect(oldResAddr.deleted_at?.getTime()).toBe(historicalTs.getTime())
+			expect(oldResAddr.updated_at.getTime()).toBe(historicalTs.getTime())
+
+			const activeBillAddr = await pg.db
+				.selectFrom("owner_addresses")
+				.select(["is_default", "deleted_at", "updated_at"])
+				.where("owner_id", "=", String(firstRes.value.id))
+				.where("type", "=", "BILLING")
+				.executeTakeFirstOrThrow()
+			expect(activeBillAddr.is_default).toBe(false)
+			expect(activeBillAddr.deleted_at?.getTime()).toBeGreaterThan(historicalTs.getTime())
+		})
+
+		test("returns false idempotently for unknown ID or already soft-deleted owner without overwriting existing timestamps", async () => {
+			const registerService = createService("2026-11-28T10:00:00.000Z")
+			const created = await registerService.execute(makeCtx(), makeJuristicRequest({}))
+			expect(created.isOk()).toBe(true)
+			if (created.isErr()) {
+				return
+			}
+
+			const uow = createUow()
+			const firstDelete = await uow.run(async (repos) => repos.owners.softDeleteActive(makeCtx(), created.value.id))
+			expect(firstDelete.isOk() && firstDelete.value).toBe(true)
+
+			const ownerAfterFirst = await pg.db.selectFrom("owners").select(["deleted_at", "updated_at"]).where("id", "=", String(created.value.id)).executeTakeFirstOrThrow()
+
+			const secondDelete = await uow.run(async (repos) => repos.owners.softDeleteActive(makeCtx(), created.value.id))
+			const unknownDelete = await uow.run(async (repos) => repos.owners.softDeleteActive(makeCtx(), 999999))
+
+			expect(secondDelete.isOk() && secondDelete.value === false).toBe(true)
+			expect(unknownDelete.isOk() && unknownDelete.value === false).toBe(true)
+
+			const ownerAfterSecond = await pg.db.selectFrom("owners").select(["deleted_at", "updated_at"]).where("id", "=", String(created.value.id)).executeTakeFirstOrThrow()
+			expect(ownerAfterSecond.deleted_at?.getTime()).toBe(ownerAfterFirst.deleted_at?.getTime())
+			expect(ownerAfterSecond.updated_at.getTime()).toBe(ownerAfterFirst.updated_at.getTime())
+		})
+
+		test("serializes concurrent soft-deletes via FOR UPDATE so only the first deletes and the second is an idempotent no-op", async () => {
+			const registerService = createService("2026-11-28T10:00:00.000Z")
+			const created = await registerService.execute(makeCtx(), makeJuristicRequest({}))
+			expect(created.isOk()).toBe(true)
+			if (created.isErr()) {
+				return
+			}
+
+			const uow = createUow()
+			let resolveLocked!: () => void
+			const lockedPromise = new Promise<void>((resolve) => {
+				resolveLocked = resolve
+			})
+			let releaseCommit!: () => void
+			const releaseCommitPromise = new Promise<void>((resolve) => {
+				releaseCommit = resolve
+			})
+
+			const tx1Promise = uow.run(async (repos) => {
+				const res = await repos.owners.softDeleteActive(makeCtx(), created.value.id)
+				resolveLocked()
+				await releaseCommitPromise
+				return res
+			})
+
+			await lockedPromise
+			const tx2Promise = uow.run(async (repos) => repos.owners.softDeleteActive(makeCtx(), created.value.id))
+
+			await new Promise((resolve) => setTimeout(resolve, 50))
+			releaseCommit()
+
+			const [tx1Res, tx2Res] = await Promise.all([tx1Promise, tx2Promise])
+			expect(tx1Res.isOk() && tx1Res.value).toBe(true)
+			expect(tx2Res.isOk() && tx2Res.value === false).toBe(true)
+		})
+
+		test("hides soft-deleted owner from read queries and frees tax_id, phone_no, email, and line_id for re-registration", async () => {
+			const registerService = createService("2026-11-28T10:00:00.000Z")
+			const readRepo = new PgOwnerReadRepository(pg.db)
+			const uow = createUow()
+
+			const firstIndividual = await registerService.execute(makeCtx(), makeIndividualRequest({}))
+			const firstJuristic = await registerService.execute(makeCtx(), makeJuristicRequest({}))
+			expect(firstIndividual.isOk()).toBe(true)
+			expect(firstJuristic.isOk()).toBe(true)
+			if (firstIndividual.isErr() || firstJuristic.isErr()) {
+				return
+			}
+
+			const delInd = await uow.run(async (repos) => repos.owners.softDeleteActive(makeCtx(), firstIndividual.value.id))
+			const delJur = await uow.run(async (repos) => repos.owners.softDeleteActive(makeCtx(), firstJuristic.value.id))
+			expect(delInd.isOk() && delInd.value).toBe(true)
+			expect(delJur.isOk() && delJur.value).toBe(true)
+
+			const byIdInd = await readRepo.findActiveById(makeCtx(), firstIndividual.value.id)
+			const byIdJur = await readRepo.findActiveById(makeCtx(), firstJuristic.value.id)
+			expect(byIdInd.isOk() && byIdInd.value === null).toBe(true)
+			expect(byIdJur.isOk() && byIdJur.value === null).toBe(true)
+
+			const listed = await readRepo.listActive(makeCtx(), {
+				page: 1,
+				limit: 20,
+				search: null,
+				taxIdSearch: null,
+				type: null,
+				acquisitionChannel: null,
+				createdFrom: null,
+				createdTo: null,
+				sort: "created_at:desc",
+			})
+			expect(listed.isOk() && listed.value.totalItems === 0 && listed.value.items.length === 0).toBe(true)
+
+			const reRegInd = await registerService.execute(makeCtx(), makeIndividualRequest({}))
+			const reRegJur = await registerService.execute(makeCtx(), makeJuristicRequest({}))
+			expect(reRegInd.isOk()).toBe(true)
+			expect(reRegJur.isOk()).toBe(true)
+			if (reRegInd.isOk() && reRegJur.isOk()) {
+				expect(reRegInd.value.id).not.toBe(firstIndividual.value.id)
+				expect(reRegJur.value.id).not.toBe(firstJuristic.value.id)
+			}
+		})
+	})
+
+	describe("Exception cases", () => {
+		test("rolls back owner_addresses soft-delete atomically when owners update raises a DB error", async () => {
+			const registerService = createService("2026-11-28T10:00:00.000Z")
+			const created = await registerService.execute(makeCtx(), makeJuristicRequest({}))
+			expect(created.isOk()).toBe(true)
+			if (created.isErr()) {
+				return
+			}
+
+			await sql`
+				CREATE OR REPLACE FUNCTION fail_owners_update() RETURNS trigger AS $$
+				BEGIN
+					RAISE EXCEPTION 'simulated owners update failure';
+				END;
+				$$ LANGUAGE plpgsql;
+			`.execute(pg.db)
+			await sql`CREATE TRIGGER trg_fail_owners_update BEFORE UPDATE ON owners FOR EACH ROW EXECUTE FUNCTION fail_owners_update();`.execute(pg.db)
+
+			try {
+				const uow = createUow()
+				const res = await uow.run(async (repos) => repos.owners.softDeleteActive(makeCtx(), created.value.id))
+
+				expect(res.isErr()).toBe(true)
+				if (res.isErr()) {
+					expect(res.error).toBeInstanceOf(UnexpectedError)
+				}
+
+				const ownerRow = await pg.db.selectFrom("owners").select(["deleted_at"]).where("id", "=", String(created.value.id)).executeTakeFirstOrThrow()
+				expect(ownerRow.deleted_at).toBeNull()
+
+				const addrRows = await pg.db.selectFrom("owner_addresses").select(["is_default", "deleted_at"]).where("owner_id", "=", String(created.value.id)).execute()
+				expect(addrRows).toHaveLength(1)
+				expect(addrRows[0]?.is_default).toBe(true)
+				expect(addrRows[0]?.deleted_at).toBeNull()
+			} finally {
+				await sql`DROP TRIGGER IF EXISTS trg_fail_owners_update ON owners;`.execute(pg.db)
+				await sql`DROP FUNCTION IF EXISTS fail_owners_update();`.execute(pg.db)
+			}
 		})
 	})
 })

@@ -12,6 +12,7 @@ import type { ListOwnersResponse } from "./contracts"
 import type { OwnerUnitOfWorkRepos } from "./domain/owner.repo"
 import type { TaxIdCipher } from "./domain/tax-id-cipher"
 import { createOwnerRoutes } from "./routes"
+import { type DeleteOwnerRequest, DeleteOwnerService, type DeleteOwnerUseCase } from "./use-case/command/delete-owner/delete-owner.service"
 import { type RegisterOwnerRequest, type RegisterOwnerResult, RegisterOwnerService, type RegisterOwnerUseCase } from "./use-case/command/register-owner/register-owner.service"
 import { type GetOwnerByIdRequest, type GetOwnerByIdResult, GetOwnerByIdService, type GetOwnerByIdUseCase } from "./use-case/query/get-owner-by-id/get-owner-by-id.service"
 import { type ListOwnersRequest, type ListOwnersResult, ListOwnersService, type ListOwnersUseCase } from "./use-case/query/list-owners/list-owners.service"
@@ -94,6 +95,12 @@ const unusedRegisterOwnerService: RegisterOwnerUseCase = {
 	},
 }
 
+const unusedDeleteOwnerService: DeleteOwnerUseCase = {
+	async execute() {
+		return ok(undefined)
+	},
+}
+
 const unusedListOwnersService: ListOwnersUseCase = {
 	async execute() {
 		return ok({
@@ -114,6 +121,20 @@ function createFakeApp(service: RegisterOwnerUseCase) {
 		corsOrigins: [],
 		ownerRoutes: createOwnerRoutes({
 			registerOwnerService: service,
+			deleteOwnerService: unusedDeleteOwnerService,
+			getOwnerByIdService: unusedGetOwnerService,
+			listOwnersService: unusedListOwnersService,
+		}),
+	})
+}
+
+function createDeleteOwnerFakeApp(service: DeleteOwnerUseCase) {
+	return createApp({
+		nodeEnv: "development",
+		corsOrigins: [],
+		ownerRoutes: createOwnerRoutes({
+			registerOwnerService: unusedRegisterOwnerService,
+			deleteOwnerService: service,
 			getOwnerByIdService: unusedGetOwnerService,
 			listOwnersService: unusedListOwnersService,
 		}),
@@ -126,6 +147,7 @@ function createGetOwnerFakeApp(service: GetOwnerByIdUseCase) {
 		corsOrigins: [],
 		ownerRoutes: createOwnerRoutes({
 			registerOwnerService: unusedRegisterOwnerService,
+			deleteOwnerService: unusedDeleteOwnerService,
 			getOwnerByIdService: service,
 			listOwnersService: unusedListOwnersService,
 		}),
@@ -138,6 +160,7 @@ function createListOwnersFakeApp(service: ListOwnersUseCase) {
 		corsOrigins: [],
 		ownerRoutes: createOwnerRoutes({
 			registerOwnerService: unusedRegisterOwnerService,
+			deleteOwnerService: unusedDeleteOwnerService,
 			getOwnerByIdService: unusedGetOwnerService,
 			listOwnersService: service,
 		}),
@@ -151,7 +174,10 @@ function createInMemoryServiceApp() {
 			uowRuns += 1
 			return work({
 				sequences: { nextNumber: () => okAsync(1) },
-				owners: { create: () => okAsync(42) },
+				owners: {
+					create: () => okAsync(42),
+					softDeleteActive: () => okAsync(false),
+				},
 			})
 		},
 	}
@@ -178,6 +204,15 @@ function getOwner(app: ReturnType<typeof createApp>, rawId: string, signal?: Abo
 	return app.handle(
 		new Request(`http://localhost/api/v1/owners/${rawId}`, {
 			method: "GET",
+			signal: signal,
+		})
+	)
+}
+
+function deleteOwner(app: ReturnType<typeof createApp>, rawId: string, signal?: AbortSignal) {
+	return app.handle(
+		new Request(`http://localhost/api/v1/owners/${rawId}`, {
+			method: "DELETE",
 			signal: signal,
 		})
 	)
@@ -1134,6 +1169,175 @@ describe("GET /api/v1/owners", () => {
 				expect(response.status).toBe(499)
 				expect(await response.json()).toEqual({ error_message: "Client disconnected" })
 				expect(repoCalls).toBe(0)
+				expect(records).toHaveLength(1)
+				expect(records[0]?.level).toBe("warning")
+			} finally {
+				await reset()
+			}
+		})
+	})
+})
+
+describe("DELETE /api/v1/owners/:id", () => {
+	describe("Happy cases", () => {
+		test("returns 204 No Content with empty body and security headers when active owner is deleted", async () => {
+			const capturedIds: number[] = []
+			const app = createDeleteOwnerFakeApp({
+				async execute(_ctx: RequestContext, req: DeleteOwnerRequest) {
+					capturedIds.push(req.ownerId)
+					return ok(undefined)
+				},
+			})
+
+			const response = await deleteOwner(app, "42")
+
+			expect(response.status).toBe(204)
+			expect(await response.text()).toBe("")
+			expect(response.headers.get("x-content-type-options")).toBe("nosniff")
+			expect(response.headers.get("x-frame-options")).toBe("DENY")
+			expect(response.headers.get("referrer-policy")).toBe("no-referrer")
+			expect(response.headers.get("content-security-policy")).toBe("default-src 'none'; frame-ancestors 'none'")
+			expect(response.headers.get("cache-control")).toBe("no-store")
+			expect(capturedIds).toEqual([42])
+		})
+
+		test("returns 204 No Content idempotently when owner is missing or already soft-deleted", async () => {
+			const uow: UnitOfWork<OwnerUnitOfWorkRepos> = {
+				async run<T, E>(work: (repos: OwnerUnitOfWorkRepos) => Promise<Result<T, E>>) {
+					return work({
+						sequences: { nextNumber: () => okAsync(1) },
+						owners: {
+							create: () => okAsync(42),
+							softDeleteActive: () => okAsync(false),
+						},
+					})
+				},
+			}
+			const service = new DeleteOwnerService(uow)
+			const app = createDeleteOwnerFakeApp(service)
+
+			const response = await deleteOwner(app, "999")
+
+			expect(response.status).toBe(204)
+			expect(await response.text()).toBe("")
+			expect(response.headers.get("x-content-type-options")).toBe("nosniff")
+			expect(response.headers.get("cache-control")).toBe("no-store")
+		})
+
+		test("accepts Number.MAX_SAFE_INTEGER as valid canonical owner id", async () => {
+			const capturedIds: number[] = []
+			const app = createDeleteOwnerFakeApp({
+				async execute(_ctx: RequestContext, req: DeleteOwnerRequest) {
+					capturedIds.push(req.ownerId)
+					return ok(undefined)
+				},
+			})
+
+			const response = await deleteOwner(app, String(Number.MAX_SAFE_INTEGER))
+
+			expect(response.status).toBe(204)
+			expect(capturedIds).toEqual([Number.MAX_SAFE_INTEGER])
+		})
+	})
+
+	describe("Unhappy cases", () => {
+		test("returns 400 Invalid owner id. before calling command service for non-canonical, non-positive, non-integer, or overflowing ids", async () => {
+			let serviceCalls = 0
+			const app = createDeleteOwnerFakeApp({
+				async execute() {
+					serviceCalls += 1
+					return ok(undefined)
+				},
+			})
+
+			for (const badId of ["0", "-1", "01", "1.5", "abc", "+1", "1%20", "9007199254740992"]) {
+				const response = await deleteOwner(app, badId)
+				expect(response.status).toBe(400)
+				expect(response.headers.get("x-content-type-options")).toBe("nosniff")
+				expect(response.headers.get("cache-control")).toBe("no-store")
+				expect(await response.json()).toEqual({ error_message: "Invalid owner id." })
+			}
+			expect(serviceCalls).toBe(0)
+		})
+	})
+
+	describe("Exception cases", () => {
+		test("returns 500 Internal Server Error without leaking details and logs without PII", async () => {
+			const records: LogRecord[] = []
+			await configure({
+				reset: true,
+				contextLocalStorage: new AsyncLocalStorage(),
+				sinks: {
+					test: (record: LogRecord) => {
+						records.push(record)
+					},
+				},
+				loggers: [{ category: ["app", "owner"], lowestLevel: "error", sinks: ["test"] }],
+			})
+
+			try {
+				const app = createDeleteOwnerFakeApp({
+					async execute() {
+						return err(new UnexpectedError("connection reset by peer", new Error("ECONNRESET")))
+					},
+				})
+
+				const response = await deleteOwner(app, "42")
+
+				expect(response.status).toBe(500)
+				expect(response.headers.get("x-content-type-options")).toBe("nosniff")
+				expect(response.headers.get("cache-control")).toBe("no-store")
+				expect(await response.json()).toEqual({ error_message: "Internal Server Error" })
+				expect(records).toHaveLength(1)
+				expect(records[0]?.level).toBe("error")
+				expect(records[0]?.properties).toMatchObject({
+					errorCode: "UNEXPECTED",
+					reason: "connection reset by peer",
+				})
+			} finally {
+				await reset()
+			}
+		})
+
+		test("returns 499 Client disconnected before opening DB transaction when Request signal is aborted", async () => {
+			const records: LogRecord[] = []
+			await configure({
+				reset: true,
+				contextLocalStorage: new AsyncLocalStorage(),
+				sinks: {
+					test: (record: LogRecord) => {
+						records.push(record)
+					},
+				},
+				loggers: [{ category: ["app", "owner"], lowestLevel: "warning", sinks: ["test"] }],
+			})
+
+			try {
+				let uowRuns = 0
+				const uow: UnitOfWork<OwnerUnitOfWorkRepos> = {
+					async run<T, E>(work: (repos: OwnerUnitOfWorkRepos) => Promise<Result<T, E>>) {
+						uowRuns += 1
+						return work({
+							sequences: { nextNumber: () => okAsync(1) },
+							owners: {
+								create: () => okAsync(42),
+								softDeleteActive: () => okAsync(true),
+							},
+						})
+					},
+				}
+				const service = new DeleteOwnerService(uow)
+				const app = createDeleteOwnerFakeApp(service)
+				const controller = new AbortController()
+				controller.abort("client closed")
+
+				const response = await deleteOwner(app, "1", controller.signal)
+
+				expect(response.status).toBe(499)
+				expect(response.headers.get("x-content-type-options")).toBe("nosniff")
+				expect(response.headers.get("cache-control")).toBe("no-store")
+				expect(await response.json()).toEqual({ error_message: "Client disconnected" })
+				expect(uowRuns).toBe(0)
 				expect(records).toHaveLength(1)
 				expect(records[0]?.level).toBe("warning")
 			} finally {
