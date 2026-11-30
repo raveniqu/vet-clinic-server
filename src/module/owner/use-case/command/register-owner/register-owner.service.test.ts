@@ -130,6 +130,12 @@ function createFakeDeps(options: {
 		softDeleteActive() {
 			return okAsync(false)
 		},
+		findActiveForUpdate() {
+			return okAsync(null)
+		},
+		applyUpdate() {
+			return okAsync(undefined)
+		},
 	}
 
 	const uow: UnitOfWork<OwnerUnitOfWorkRepos> = {

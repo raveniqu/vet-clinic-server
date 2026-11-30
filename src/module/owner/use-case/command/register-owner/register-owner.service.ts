@@ -64,7 +64,7 @@ const BANGKOK_DATE_FORMATTER = new Intl.DateTimeFormat("en-US", {
 	day: "2-digit",
 })
 
-function toBangkokDateParts(date: Date): { readonly isoDate: string; readonly compactDate: string } {
+export function toBangkokDateParts(date: Date): { readonly isoDate: string; readonly compactDate: string } {
 	const parts = BANGKOK_DATE_FORMATTER.formatToParts(date)
 	const year = parts.find((p) => p.type === "year")?.value ?? ""
 	const month = parts.find((p) => p.type === "month")?.value ?? ""

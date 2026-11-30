@@ -4,7 +4,7 @@ import { type LogRecord, configure, reset } from "@logtape/logtape"
 import { type Result, err, ok, okAsync } from "neverthrow"
 
 import { createApp } from "src/app"
-import { ConflictError, NotFoundError, UnexpectedError } from "src/core/errors"
+import { ConflictError, DomainValidationError, NotFoundError, RequestAbortedError, UnexpectedError } from "src/core/errors"
 import type { RequestContext } from "src/core/request-context"
 import type { UnitOfWork } from "src/core/unit-of-work"
 import type { ErrorResponseBody } from "src/shared/http/error-plugin"
@@ -14,6 +14,7 @@ import type { TaxIdCipher } from "./domain/tax-id-cipher"
 import { createOwnerRoutes } from "./routes"
 import { type DeleteOwnerRequest, DeleteOwnerService, type DeleteOwnerUseCase } from "./use-case/command/delete-owner/delete-owner.service"
 import { type RegisterOwnerRequest, type RegisterOwnerResult, RegisterOwnerService, type RegisterOwnerUseCase } from "./use-case/command/register-owner/register-owner.service"
+import type { UpdateOwnerRequest, UpdateOwnerUseCase } from "./use-case/command/update-owner/update-owner.service"
 import { type GetOwnerByIdRequest, type GetOwnerByIdResult, GetOwnerByIdService, type GetOwnerByIdUseCase } from "./use-case/query/get-owner-by-id/get-owner-by-id.service"
 import { type ListOwnersRequest, type ListOwnersResult, ListOwnersService, type ListOwnersUseCase } from "./use-case/query/list-owners/list-owners.service"
 import type { OwnerReadRepository } from "./use-case/query/owner-read.repo"
@@ -101,6 +102,12 @@ const unusedDeleteOwnerService: DeleteOwnerUseCase = {
 	},
 }
 
+const unusedUpdateOwnerService: UpdateOwnerUseCase = {
+	async execute() {
+		return ok(undefined)
+	},
+}
+
 const unusedListOwnersService: ListOwnersUseCase = {
 	async execute() {
 		return ok({
@@ -121,6 +128,21 @@ function createFakeApp(service: RegisterOwnerUseCase) {
 		corsOrigins: [],
 		ownerRoutes: createOwnerRoutes({
 			registerOwnerService: service,
+			updateOwnerService: unusedUpdateOwnerService,
+			deleteOwnerService: unusedDeleteOwnerService,
+			getOwnerByIdService: unusedGetOwnerService,
+			listOwnersService: unusedListOwnersService,
+		}),
+	})
+}
+
+function createUpdateOwnerFakeApp(service: UpdateOwnerUseCase) {
+	return createApp({
+		nodeEnv: "development",
+		corsOrigins: [],
+		ownerRoutes: createOwnerRoutes({
+			registerOwnerService: unusedRegisterOwnerService,
+			updateOwnerService: service,
 			deleteOwnerService: unusedDeleteOwnerService,
 			getOwnerByIdService: unusedGetOwnerService,
 			listOwnersService: unusedListOwnersService,
@@ -134,6 +156,7 @@ function createDeleteOwnerFakeApp(service: DeleteOwnerUseCase) {
 		corsOrigins: [],
 		ownerRoutes: createOwnerRoutes({
 			registerOwnerService: unusedRegisterOwnerService,
+			updateOwnerService: unusedUpdateOwnerService,
 			deleteOwnerService: service,
 			getOwnerByIdService: unusedGetOwnerService,
 			listOwnersService: unusedListOwnersService,
@@ -147,6 +170,7 @@ function createGetOwnerFakeApp(service: GetOwnerByIdUseCase) {
 		corsOrigins: [],
 		ownerRoutes: createOwnerRoutes({
 			registerOwnerService: unusedRegisterOwnerService,
+			updateOwnerService: unusedUpdateOwnerService,
 			deleteOwnerService: unusedDeleteOwnerService,
 			getOwnerByIdService: service,
 			listOwnersService: unusedListOwnersService,
@@ -160,6 +184,7 @@ function createListOwnersFakeApp(service: ListOwnersUseCase) {
 		corsOrigins: [],
 		ownerRoutes: createOwnerRoutes({
 			registerOwnerService: unusedRegisterOwnerService,
+			updateOwnerService: unusedUpdateOwnerService,
 			deleteOwnerService: unusedDeleteOwnerService,
 			getOwnerByIdService: unusedGetOwnerService,
 			listOwnersService: service,
@@ -177,6 +202,8 @@ function createInMemoryServiceApp() {
 				owners: {
 					create: () => okAsync(42),
 					softDeleteActive: () => okAsync(false),
+					findActiveForUpdate: () => okAsync(null),
+					applyUpdate: () => okAsync(undefined),
 				},
 			})
 		},
@@ -1209,6 +1236,8 @@ describe("DELETE /api/v1/owners/:id", () => {
 						owners: {
 							create: () => okAsync(42),
 							softDeleteActive: () => okAsync(false),
+							findActiveForUpdate: () => okAsync(null),
+							applyUpdate: () => okAsync(undefined),
 						},
 					})
 				},
@@ -1322,6 +1351,8 @@ describe("DELETE /api/v1/owners/:id", () => {
 							owners: {
 								create: () => okAsync(42),
 								softDeleteActive: () => okAsync(true),
+								findActiveForUpdate: () => okAsync(null),
+								applyUpdate: () => okAsync(undefined),
 							},
 						})
 					},
@@ -1340,6 +1371,176 @@ describe("DELETE /api/v1/owners/:id", () => {
 				expect(uowRuns).toBe(0)
 				expect(records).toHaveLength(1)
 				expect(records[0]?.level).toBe("warning")
+			} finally {
+				await reset()
+			}
+		})
+	})
+})
+
+function putOwner(app: ReturnType<typeof createApp>, id: string, body: unknown, signal?: AbortSignal) {
+	const rawBody = typeof body === "string" ? body : JSON.stringify(body)
+	return app.handle(
+		new Request(`http://localhost/api/v1/owners/${id}`, {
+			method: "PUT",
+			headers: { "content-type": "application/json" },
+			body: rawBody,
+			signal: signal,
+		})
+	)
+}
+
+describe("PUT /api/v1/owners/:id", () => {
+	describe("Happy cases", () => {
+		test("returns 204 No Content with empty body and security headers for INDIVIDUAL and JURISTIC payloads including omitted optional fields", async () => {
+			const captured: UpdateOwnerRequest[] = []
+			const app = createUpdateOwnerFakeApp({
+				async execute(_ctx: RequestContext, req: UpdateOwnerRequest) {
+					captured.push(req)
+					return ok(undefined)
+				},
+			})
+
+			const individualBody = makeValidIndividualPayload()
+			const res1 = await putOwner(app, "42", individualBody)
+			expect(res1.status).toBe(204)
+			expect(await res1.text()).toBe("")
+			expect(res1.headers.get("x-content-type-options")).toBe("nosniff")
+			expect(res1.headers.get("cache-control")).toBe("no-store")
+
+			const { email: _e, line_id: _l, ...juristicRest } = makeValidJuristicPayload()
+			const juristicOmitted = {
+				...juristicRest,
+				addresses: {
+					residential: juristicRest.addresses.residential,
+				},
+			}
+			const res2 = await putOwner(app, "7", juristicOmitted)
+			expect(res2.status).toBe(204)
+			expect(await res2.text()).toBe("")
+			expect(res2.headers.get("x-content-type-options")).toBe("nosniff")
+			expect(res2.headers.get("cache-control")).toBe("no-store")
+
+			expect(captured).toHaveLength(2)
+			expect(captured[0]?.ownerId).toBe(42)
+			expect(captured[1]?.ownerId).toBe(7)
+			expect(captured[1]?.email).toBeUndefined()
+			expect(captured[1]?.lineId).toBeUndefined()
+		})
+	})
+
+	describe("Unhappy cases", () => {
+		test("returns 400 Invalid owner id. without calling service for bad path ids", async () => {
+			let calls = 0
+			const app = createUpdateOwnerFakeApp({
+				async execute() {
+					calls += 1
+					return ok(undefined)
+				},
+			})
+
+			for (const badId of ["0", "-1", "01", "1.5", "abc", "+1", "9007199254740992"]) {
+				const res = await putOwner(app, badId, makeValidIndividualPayload())
+				expect(res.status).toBe(400)
+				expect(await res.json()).toEqual({ error_message: "Invalid owner id." })
+			}
+			expect(calls).toBe(0)
+		})
+
+		test("returns 400 without calling service on malformed JSON, unknown fields, and TypeBox wire failures", async () => {
+			let calls = 0
+			const app = createUpdateOwnerFakeApp({
+				async execute() {
+					calls += 1
+					return ok(undefined)
+				},
+			})
+
+			const malformed = await putOwner(app, "1", "{bad-json")
+			expect(malformed.status).toBe(400)
+
+			const withOwnerCode = await putOwner(app, "1", { ...makeValidIndividualPayload(), owner_code: "OWN-20260101-0001" })
+			expect(withOwnerCode.status).toBe(400)
+
+			const juristicWithLastName = await putOwner(app, "1", { ...makeValidJuristicPayload(), last_name: "extra" })
+			expect(juristicWithLastName.status).toBe(400)
+
+			const badTaxId = await putOwner(app, "1", { ...makeValidIndividualPayload(), tax_id: "123" })
+			expect(badTaxId.status).toBe(400)
+
+			expect(calls).toBe(0)
+		})
+
+		test("maps DomainValidationError to 422, NotFoundError to 404, and ConflictError to 409", async () => {
+			const app422 = createUpdateOwnerFakeApp({
+				async execute() {
+					return err(new DomainValidationError("Owner type cannot be changed."))
+				},
+			})
+			const res422 = await putOwner(app422, "1", makeValidIndividualPayload())
+			expect(res422.status).toBe(422)
+			expect(await res422.json()).toEqual({ error_message: "Owner type cannot be changed." })
+
+			const app404 = createUpdateOwnerFakeApp({
+				async execute() {
+					return err(new NotFoundError("Owner not found."))
+				},
+			})
+			const res404 = await putOwner(app404, "1", makeValidIndividualPayload())
+			expect(res404.status).toBe(404)
+			expect(await res404.json()).toEqual({ error_message: "Owner not found." })
+
+			const app409 = createUpdateOwnerFakeApp({
+				async execute() {
+					return err(new ConflictError("An active owner with this phone_no already exists.", "uniq_owners_phone_no_live"))
+				},
+			})
+			const res409 = await putOwner(app409, "1", makeValidIndividualPayload())
+			expect(res409.status).toBe(409)
+			expect(await res409.json()).toEqual({ error_message: "An active owner with this phone_no already exists." })
+		})
+	})
+
+	describe("Exception cases", () => {
+		test("returns 499 Client disconnected when service returns RequestAbortedError", async () => {
+			const app = createUpdateOwnerFakeApp({
+				async execute() {
+					return err(new RequestAbortedError("Client disconnected", new Error("abort")))
+				},
+			})
+			const res = await putOwner(app, "1", makeValidIndividualPayload())
+			expect(res.status).toBe(499)
+			expect(await res.json()).toEqual({ error_message: "Client disconnected" })
+		})
+
+		test("returns 500 Internal Server Error and logs PII-free error on UnexpectedError", async () => {
+			const records: LogRecord[] = []
+			await configure({
+				reset: true,
+				contextLocalStorage: new AsyncLocalStorage(),
+				sinks: {
+					test: (record: LogRecord) => {
+						records.push(record)
+					},
+				},
+				loggers: [{ category: ["app", "owner"], lowestLevel: "error", sinks: ["test"] }],
+			})
+
+			try {
+				const app = createUpdateOwnerFakeApp({
+					async execute() {
+						return err(new UnexpectedError("db connection lost", new Error("ECONNRESET")))
+					},
+				})
+				const res = await putOwner(app, "1", makeValidIndividualPayload())
+				expect(res.status).toBe(500)
+				expect(await res.json()).toEqual({ error_message: "Internal Server Error" })
+				expect(records).toHaveLength(1)
+				expect(records[0]?.level).toBe("error")
+				expect(records[0]?.properties).toMatchObject({
+					errorCode: "UNEXPECTED",
+					reason: "db connection lost",
+				})
 			} finally {
 				await reset()
 			}

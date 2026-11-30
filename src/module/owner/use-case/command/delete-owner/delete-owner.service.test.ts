@@ -41,6 +41,12 @@ function createFakeDeps(softDeleteResult?: ReturnType<OwnerRepository["softDelet
 			state.deletedOwnerIds.push(ownerId)
 			return softDeleteResult ?? okAsync(true)
 		},
+		findActiveForUpdate() {
+			return okAsync(null)
+		},
+		applyUpdate() {
+			return okAsync(undefined)
+		},
 	}
 
 	const uow: UnitOfWork<OwnerUnitOfWorkRepos> = {

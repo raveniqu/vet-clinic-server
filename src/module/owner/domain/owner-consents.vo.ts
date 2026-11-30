@@ -12,9 +12,19 @@ export type InitialOwnerConsentsInput = {
 	readonly research: boolean
 }
 
+export type OwnerConsentState = InitialOwnerConsentsInput
+
 export type OwnerConsentRecord = {
 	readonly type: OwnerConsentType
 	readonly isGranted: boolean
+}
+
+const CONSENT_TYPE_TO_KEY: Record<OwnerConsentType, keyof OwnerConsentState> = {
+	PRIVACY_POLICY: "privacyPolicy",
+	MARKETING: "marketing",
+	APPOINTMENT: "appointment",
+	MEDIA: "media",
+	RESEARCH: "research",
 }
 
 export class OwnerConsents {
@@ -42,5 +52,9 @@ export class OwnerConsents {
 
 	toRecords(): readonly OwnerConsentRecord[] {
 		return this.records
+	}
+
+	diffFrom(existing: OwnerConsentState): readonly OwnerConsentRecord[] {
+		return this.records.filter((record) => record.isGranted !== existing[CONSENT_TYPE_TO_KEY[record.type]])
 	}
 }

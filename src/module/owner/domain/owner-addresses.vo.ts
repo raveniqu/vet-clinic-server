@@ -28,6 +28,50 @@ export type OwnerAddressRecord = {
 	readonly postalCode: string
 }
 
+export type StoredOwnerAddressRecord = OwnerAddressRecord & {
+	readonly id: number
+}
+
+export type StoredOwnerAddresses = {
+	readonly residential: StoredOwnerAddressRecord | null
+	readonly billing: StoredOwnerAddressRecord | null
+}
+
+export type OwnerAddressSlotChange =
+	| { readonly kind: "noop" }
+	| { readonly kind: "insert"; readonly record: OwnerAddressRecord }
+	| { readonly kind: "update"; readonly id: number; readonly record: OwnerAddressRecord }
+	| { readonly kind: "softDelete"; readonly id: number }
+
+export type OwnerAddressesUpdatePlan = {
+	readonly hasChanges: boolean
+	readonly clearActiveDefaultFirst: boolean
+	readonly residential: OwnerAddressSlotChange
+	readonly billing: OwnerAddressSlotChange
+}
+
+function addressRecordsEqual(next: OwnerAddressRecord, existing: StoredOwnerAddressRecord): boolean {
+	return (
+		next.type === existing.type &&
+		next.isDefault === existing.isDefault &&
+		next.addressLine === existing.addressLine &&
+		next.subdistrict === existing.subdistrict &&
+		next.district === existing.district &&
+		next.province === existing.province &&
+		next.postalCode === existing.postalCode
+	)
+}
+
+function diffAddressSlot(next: OwnerAddressRecord | null, existing: StoredOwnerAddressRecord | null): OwnerAddressSlotChange {
+	if (next === null) {
+		return existing === null ? { kind: "noop" } : { kind: "softDelete", id: existing.id }
+	}
+	if (existing === null) {
+		return { kind: "insert", record: next }
+	}
+	return addressRecordsEqual(next, existing) ? { kind: "noop" } : { kind: "update", id: existing.id, record: next }
+}
+
 const ADDRESS_LIMITS = {
 	addressLine: 255,
 	subdistrict: 100,
@@ -127,5 +171,19 @@ export class OwnerAddresses {
 			return [this.residential]
 		}
 		return [this.residential, this.billing]
+	}
+
+	diffFrom(existing: StoredOwnerAddresses): OwnerAddressesUpdatePlan {
+		const residential = diffAddressSlot(this.residential, existing.residential)
+		const billing = diffAddressSlot(this.billing, existing.billing)
+		const desiredDefaultType: OwnerAddressType = this.billing?.isDefault === true ? "BILLING" : "RESIDENTIAL"
+		const clearActiveDefaultFirst = desiredDefaultType === "RESIDENTIAL" ? existing.billing?.isDefault === true : existing.residential?.isDefault === true
+
+		return {
+			hasChanges: residential.kind !== "noop" || billing.kind !== "noop",
+			clearActiveDefaultFirst: clearActiveDefaultFirst,
+			residential: residential,
+			billing: billing,
+		}
 	}
 }

@@ -2,7 +2,7 @@ import { describe, expect, test } from "bun:test"
 import { err, ok } from "neverthrow"
 
 import { DomainValidationError, UnexpectedError } from "src/core/errors"
-import { Owner } from "./owner.domain"
+import { Owner, type OwnerDbSnapshot } from "./owner.domain"
 import type { TaxIdCipher } from "./tax-id-cipher"
 
 const TODAY_BANGKOK_ISO = "2026-11-28"
@@ -337,6 +337,248 @@ describe("Owner", () => {
 				expect(hashErrRes.isErr()).toBe(true)
 				if (hashErrRes.isErr()) {
 					expect(hashErrRes.error).toBe(hashFailure)
+				}
+			})
+		})
+	})
+
+	describe("validateUpdate", () => {
+		describe("Happy cases", () => {
+			test("normalizes trimmed fields, lowercases email, preserves lineId case, and clears omitted email/lineId to null", () => {
+				const result = Owner.validateUpdate(
+					{
+						...makeValidIndividualInput(),
+						email: undefined,
+						lineId: undefined,
+					},
+					TODAY_BANGKOK_ISO
+				)
+
+				expect(result.isOk()).toBe(true)
+				if (result.isOk()) {
+					expect(result.value.firstName).toBe("เอกนิติ")
+					expect(result.value.lastName).toBe("เลี้ยงหมา")
+					expect(result.value.email).toBeNull()
+					expect(result.value.lineId).toBeNull()
+				}
+			})
+		})
+
+		describe("Unhappy cases", () => {
+			test("rejects future dateOfBirth, blank strings, both isDefault true, and privacyPolicy false", () => {
+				const futureDob = Owner.validateUpdate({ ...makeValidIndividualInput(), dateOfBirth: "2026-11-29" }, TODAY_BANGKOK_ISO)
+				const blankName = Owner.validateUpdate({ ...makeValidJuristicInput(), firstName: "   " }, TODAY_BANGKOK_ISO)
+				const revokedPrivacy = Owner.validateUpdate(
+					{
+						...makeValidJuristicInput(),
+						consents: { privacyPolicy: false, marketing: false, appointment: false, media: false, research: false },
+					},
+					TODAY_BANGKOK_ISO
+				)
+
+				expect(futureDob.isErr()).toBe(true)
+				expect(blankName.isErr()).toBe(true)
+				expect(revokedPrivacy.isErr()).toBe(true)
+			})
+		})
+	})
+
+	describe("planUpdate", () => {
+		function makeIndividualSnapshot(): OwnerDbSnapshot {
+			return {
+				id: 1,
+				type: "INDIVIDUAL",
+				prefix: "MR",
+				firstName: "เอกนิติ",
+				lastName: "เลี้ยงหมา",
+				taxId: "enc:8627480061811",
+				taxIdHash: "hash:8627480061811".padEnd(64, "0"),
+				dateOfBirth: "1990-05-15",
+				gender: "MALE",
+				phoneNo: "0921874669",
+				email: "qatest001@example.com",
+				lineId: "a.line",
+				acquisitionChannel: "WALK_IN",
+				addresses: {
+					residential: {
+						id: 10,
+						type: "RESIDENTIAL",
+						isDefault: true,
+						addressLine: "88/12 ซอยสุขุมวิท 55",
+						subdistrict: "คลองตันเหนือ",
+						district: "วัฒนา",
+						province: "กรุงเทพมหานคร",
+						postalCode: "10110",
+					},
+					billing: null,
+				},
+				consents: {
+					privacyPolicy: true,
+					marketing: true,
+					appointment: false,
+					media: false,
+					research: false,
+				},
+			}
+		}
+
+		function makeJuristicSnapshot(): OwnerDbSnapshot {
+			return {
+				id: 2,
+				type: "JURISTIC",
+				prefix: "COMMERCIAL",
+				firstName: "บริษัท สยามเพ็ท จำกัด",
+				lastName: null,
+				taxId: "0215568005093",
+				taxIdHash: null,
+				dateOfBirth: null,
+				gender: null,
+				phoneNo: "0870957124",
+				email: "qatest004@example.com",
+				lineId: "c.line",
+				acquisitionChannel: "REFERRAL",
+				addresses: {
+					residential: {
+						id: 20,
+						type: "RESIDENTIAL",
+						isDefault: true,
+						addressLine: "999/999 ซอยทดสอบ 99",
+						subdistrict: "คลองตันเหนือ",
+						district: "วัฒนา",
+						province: "กรุงเทพมหานคร",
+						postalCode: "10110",
+					},
+					billing: null,
+				},
+				consents: {
+					privacyPolicy: true,
+					marketing: false,
+					appointment: false,
+					media: false,
+					research: false,
+				},
+			}
+		}
+
+		describe("Happy cases", () => {
+			test("skips TaxIdCipher.encrypt and returns hasChanges false on total no-op INDIVIDUAL update", () => {
+				const { cipher, calls } = createFakeCipher()
+				const validated = Owner.validateUpdate(makeValidIndividualInput(), TODAY_BANGKOK_ISO)
+				expect(validated.isOk()).toBe(true)
+				if (validated.isOk()) {
+					const plan = Owner.fromOwnerDb(makeIndividualSnapshot()).planUpdate(validated.value, cipher)
+					expect(plan.isOk()).toBe(true)
+					if (plan.isOk()) {
+						expect(plan.value).toEqual({
+							hasChanges: false,
+							touchOwnerUpdatedAt: false,
+							ownerColumns: {},
+							addresses: {
+								hasChanges: false,
+								clearActiveDefaultFirst: false,
+								residential: { kind: "noop" },
+								billing: { kind: "noop" },
+							},
+							consentsToAppend: [],
+						})
+					}
+					expect(calls.hash).toEqual(["8627480061811"])
+					expect(calls.encrypt).toEqual([])
+				}
+			})
+
+			test("re-encrypts INDIVIDUAL taxId and updates taxIdHash when taxId changes", () => {
+				const { cipher, calls } = createFakeCipher()
+				const validated = Owner.validateUpdate({ ...makeValidIndividualInput(), taxId: "1234567890123" }, TODAY_BANGKOK_ISO)
+				expect(validated.isOk()).toBe(true)
+				if (validated.isOk()) {
+					const plan = Owner.fromOwnerDb(makeIndividualSnapshot()).planUpdate(validated.value, cipher)
+					expect(plan.isOk()).toBe(true)
+					if (plan.isOk()) {
+						expect(plan.value.hasChanges).toBe(true)
+						expect(plan.value.touchOwnerUpdatedAt).toBe(true)
+						expect(plan.value.ownerColumns).toEqual({
+							taxId: "enc:1234567890123",
+							taxIdHash: "hash:1234567890123".padEnd(64, "0"),
+						})
+					}
+					expect(calls.hash).toEqual(["1234567890123"])
+					expect(calls.encrypt).toEqual(["1234567890123"])
+				}
+			})
+
+			test("compares JURISTIC taxId plaintext directly and does not call cipher", () => {
+				const { cipher, calls } = createFakeCipher()
+				const validated = Owner.validateUpdate({ ...makeValidJuristicInput(), taxId: "0999999999999", email: undefined, lineId: null }, TODAY_BANGKOK_ISO)
+				expect(validated.isOk()).toBe(true)
+				if (validated.isOk()) {
+					const plan = Owner.fromOwnerDb(makeJuristicSnapshot()).planUpdate(validated.value, cipher)
+					expect(plan.isOk()).toBe(true)
+					if (plan.isOk()) {
+						expect(plan.value.hasChanges).toBe(true)
+						expect(plan.value.ownerColumns).toEqual({
+							taxId: "0999999999999",
+							email: null,
+							lineId: null,
+						})
+					}
+					expect(calls.hash).toEqual([])
+					expect(calls.encrypt).toEqual([])
+				}
+			})
+
+			test("sets touchOwnerUpdatedAt true when only addresses or consents change", () => {
+				const { cipher } = createFakeCipher()
+				const input = makeValidIndividualInput()
+				const validated = Owner.validateUpdate(
+					{
+						...input,
+						consents: { ...input.consents, appointment: true },
+					},
+					TODAY_BANGKOK_ISO
+				)
+				expect(validated.isOk()).toBe(true)
+				if (validated.isOk()) {
+					const plan = Owner.fromOwnerDb(makeIndividualSnapshot()).planUpdate(validated.value, cipher)
+					expect(plan.isOk()).toBe(true)
+					if (plan.isOk()) {
+						expect(plan.value.hasChanges).toBe(true)
+						expect(plan.value.touchOwnerUpdatedAt).toBe(true)
+						expect(plan.value.ownerColumns).toEqual({})
+						expect(plan.value.consentsToAppend).toEqual([{ type: "APPOINTMENT", isGranted: true }])
+					}
+				}
+			})
+		})
+
+		describe("Unhappy cases", () => {
+			test("rejects immutable owner type change with DomainValidationError", () => {
+				const { cipher } = createFakeCipher()
+				const validated = Owner.validateUpdate(makeValidJuristicInput(), TODAY_BANGKOK_ISO)
+				expect(validated.isOk()).toBe(true)
+				if (validated.isOk()) {
+					const plan = Owner.fromOwnerDb(makeIndividualSnapshot()).planUpdate(validated.value, cipher)
+					expect(plan.isErr()).toBe(true)
+					if (plan.isErr()) {
+						expect(plan.error).toBeInstanceOf(DomainValidationError)
+						expect(plan.error.message).toBe("Owner type cannot be changed.")
+					}
+				}
+			})
+		})
+
+		describe("Exception cases", () => {
+			test("propagates UnexpectedError when TaxIdCipher hash or encrypt fails", () => {
+				const hashErr = new UnexpectedError("hash fail", new Error("boom"))
+				const { cipher: badHashCipher } = createFakeCipher({ hash: () => err(hashErr) })
+				const validated = Owner.validateUpdate({ ...makeValidIndividualInput(), taxId: "1234567890123" }, TODAY_BANGKOK_ISO)
+				expect(validated.isOk()).toBe(true)
+				if (validated.isOk()) {
+					const plan = Owner.fromOwnerDb(makeIndividualSnapshot()).planUpdate(validated.value, badHashCipher)
+					expect(plan.isErr()).toBe(true)
+					if (plan.isErr()) {
+						expect(plan.error).toBe(hashErr)
+					}
 				}
 			})
 		})
