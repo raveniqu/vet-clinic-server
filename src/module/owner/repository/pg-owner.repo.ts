@@ -1,5 +1,5 @@
 import { type Transaction, sql } from "kysely"
-import { ResultAsync, errAsync, okAsync } from "neverthrow"
+import { type Result, ResultAsync, err, ok } from "neverthrow"
 
 import { ConflictError, UnexpectedError, mapPgError } from "src/core/errors"
 import type { RequestContext } from "src/core/request-context"
@@ -60,17 +60,17 @@ function mapStoredAddresses(
 		readonly province: string
 		readonly postal_code: string
 	}[]
-): ResultAsync<StoredOwnerAddresses, UnexpectedError> {
+): Result<StoredOwnerAddresses, UnexpectedError> {
 	let residential: StoredOwnerAddressRecord | null = null
 	let billing: StoredOwnerAddressRecord | null = null
 
 	for (const row of rows) {
 		const idResult = parseSafePositiveInt8(row.id, "owner_addresses.id")
 		if (idResult.isErr()) {
-			return errAsync(idResult.error)
+			return err(idResult.error)
 		}
 		if (row.type !== "RESIDENTIAL" && row.type !== "BILLING") {
-			return errAsync(new UnexpectedError(`Unexpected owner_addresses.type: ${row.type}`, row.type))
+			return err(new UnexpectedError(`Unexpected owner_addresses.type: ${row.type}`, row.type))
 		}
 		const mapped: StoredOwnerAddressRecord = {
 			id: idResult.value,
@@ -89,10 +89,10 @@ function mapStoredAddresses(
 		}
 	}
 
-	return okAsync({ residential: residential, billing: billing })
+	return ok({ residential: residential, billing: billing })
 }
 
-function mapStoredConsents(rows: readonly { readonly type: string; readonly is_granted: boolean }[]): ResultAsync<OwnerConsentState, UnexpectedError> {
+function mapStoredConsents(rows: readonly { readonly type: string; readonly is_granted: boolean }[]): Result<OwnerConsentState, UnexpectedError> {
 	const state = {
 		privacyPolicy: false,
 		marketing: false,
@@ -119,11 +119,11 @@ function mapStoredConsents(rows: readonly { readonly type: string; readonly is_g
 				state.research = row.is_granted
 				break
 			default:
-				return errAsync(new UnexpectedError(`Unexpected owner_consents.type: ${row.type}`, row.type))
+				return err(new UnexpectedError(`Unexpected owner_consents.type: ${row.type}`, row.type))
 		}
 	}
 
-	return okAsync(state)
+	return ok(state)
 }
 
 function buildOwnerUpdateSet(columns: OwnerColumnChanges) {
@@ -143,12 +143,12 @@ function buildOwnerUpdateSet(columns: OwnerColumnChanges) {
 	}
 }
 
-function applyAddressSlotChange(tx: Transaction<DB>, ownerId: number, idText: string, slot: OwnerAddressSlotChange): ResultAsync<void, ConflictError | UnexpectedError> {
+async function applyAddressSlotChange(tx: Transaction<DB>, ownerId: number, idText: string, slot: OwnerAddressSlotChange): Promise<Result<void, ConflictError | UnexpectedError>> {
 	if (slot.kind === "noop" || slot.kind === "softDelete") {
-		return okAsync(undefined)
+		return ok(undefined)
 	}
 	if (slot.kind === "insert") {
-		return ResultAsync.fromPromise(
+		const res = await ResultAsync.fromPromise(
 			tx
 				.insertInto("owner_addresses")
 				.values({
@@ -163,10 +163,14 @@ function applyAddressSlotChange(tx: Transaction<DB>, ownerId: number, idText: st
 				})
 				.execute(),
 			mapOwnerWriteError
-		).map(() => undefined)
+		)
+		if (res.isErr()) {
+			return err(res.error)
+		}
+		return ok(undefined)
 	}
 
-	return ResultAsync.fromPromise(
+	const res = await ResultAsync.fromPromise(
 		tx
 			.updateTable("owner_addresses")
 			.set({
@@ -183,7 +187,11 @@ function applyAddressSlotChange(tx: Transaction<DB>, ownerId: number, idText: st
 			.where("deleted_at", "is", null)
 			.execute(),
 		mapOwnerWriteError
-	).map(() => undefined)
+	)
+	if (res.isErr()) {
+		return err(res.error)
+	}
+	return ok(undefined)
 }
 
 export class PgOwnerRepository implements OwnerRepository {
@@ -193,7 +201,7 @@ export class PgOwnerRepository implements OwnerRepository {
 		this.tx = tx
 	}
 
-	create(_ctx: RequestContext, owner: Owner, ownerCode: string): ResultAsync<number, ConflictError | UnexpectedError> {
+	async create(_ctx: RequestContext, owner: Owner, ownerCode: string): Promise<Result<number, ConflictError | UnexpectedError>> {
 		const insertOwner = this.tx
 			.insertInto("owners")
 			.values({
@@ -214,77 +222,91 @@ export class PgOwnerRepository implements OwnerRepository {
 			.returning("id")
 			.executeTakeFirstOrThrow()
 
-		return ResultAsync.fromPromise(insertOwner, mapOwnerWriteError)
-			.andThen((row) =>
-				parseSafePositiveInt8(row.id, "owners.id").match(
-					(id) => okAsync(id),
-					(error) => errAsync(error)
-				)
-			)
-			.andThen((ownerId) => {
-				const addressRows = owner.addresses.toRecords().map((addr) => ({
-					owner_id: ownerId,
-					type: addr.type,
-					is_default: addr.isDefault,
-					address_line: addr.addressLine,
-					subdistrict: addr.subdistrict,
-					district: addr.district,
-					province: addr.province,
-					postal_code: addr.postalCode,
-				}))
+		const rowResult = await ResultAsync.fromPromise(insertOwner, mapOwnerWriteError)
+		if (rowResult.isErr()) {
+			return err(rowResult.error)
+		}
 
-				return ResultAsync.fromPromise(this.tx.insertInto("owner_addresses").values(addressRows).execute(), mapOwnerWriteError).map(() => ownerId)
-			})
-			.andThen((ownerId) => {
-				const consentRows = owner.consents.toRecords().map((consent) => ({
-					owner_id: ownerId,
-					type: consent.type,
-					is_granted: consent.isGranted,
-					consented_at: sql<Date>`NOW()`,
-				}))
+		const ownerIdResult = parseSafePositiveInt8(rowResult.value.id, "owners.id")
+		if (ownerIdResult.isErr()) {
+			return err(ownerIdResult.error)
+		}
+		const ownerId = ownerIdResult.value
 
-				return ResultAsync.fromPromise(this.tx.insertInto("owner_consents").values(consentRows).execute(), mapOwnerWriteError).map(() => ownerId)
-			})
+		const addressRows = owner.addresses.toRecords().map((addr) => ({
+			owner_id: ownerId,
+			type: addr.type,
+			is_default: addr.isDefault,
+			address_line: addr.addressLine,
+			subdistrict: addr.subdistrict,
+			district: addr.district,
+			province: addr.province,
+			postal_code: addr.postalCode,
+		}))
+		const addressesResult = await ResultAsync.fromPromise(this.tx.insertInto("owner_addresses").values(addressRows).execute(), mapOwnerWriteError)
+		if (addressesResult.isErr()) {
+			return err(addressesResult.error)
+		}
+
+		const consentRows = owner.consents.toRecords().map((consent) => ({
+			owner_id: ownerId,
+			type: consent.type,
+			is_granted: consent.isGranted,
+			consented_at: sql<Date>`NOW()`,
+		}))
+		const consentsResult = await ResultAsync.fromPromise(this.tx.insertInto("owner_consents").values(consentRows).execute(), mapOwnerWriteError)
+		if (consentsResult.isErr()) {
+			return err(consentsResult.error)
+		}
+
+		return ok(ownerId)
 	}
 
-	softDeleteActive(_ctx: RequestContext, ownerId: number): ResultAsync<boolean, UnexpectedError> {
+	async softDeleteActive(_ctx: RequestContext, ownerId: number): Promise<Result<boolean, UnexpectedError>> {
 		const idText = String(ownerId)
 
 		const lockQuery = this.tx.selectFrom("owners").select("id").where("id", "=", idText).where("deleted_at", "is", null).forUpdate().executeTakeFirst()
+		const lockResult = await ResultAsync.fromPromise(lockQuery, mapUnexpectedPgError)
+		if (lockResult.isErr()) {
+			return err(lockResult.error)
+		}
+		if (lockResult.value === undefined) {
+			return ok(false)
+		}
 
-		return ResultAsync.fromPromise(lockQuery, mapUnexpectedPgError).andThen((row) => {
-			if (row === undefined) {
-				return okAsync(false)
-			}
-
-			const deleteAddresses = this.tx
-				.updateTable("owner_addresses")
-				.set({
-					is_default: false,
-					deleted_at: sql<Date>`NOW()`,
-					updated_at: sql<Date>`NOW()`,
-				})
-				.where("owner_id", "=", idText)
-				.where("deleted_at", "is", null)
-				.execute()
-
-			return ResultAsync.fromPromise(deleteAddresses, mapUnexpectedPgError).andThen(() => {
-				const deleteOwner = this.tx
-					.updateTable("owners")
-					.set({
-						deleted_at: sql<Date>`NOW()`,
-						updated_at: sql<Date>`NOW()`,
-					})
-					.where("id", "=", idText)
-					.where("deleted_at", "is", null)
-					.execute()
-
-				return ResultAsync.fromPromise(deleteOwner, mapUnexpectedPgError).map(() => true)
+		const deleteAddresses = this.tx
+			.updateTable("owner_addresses")
+			.set({
+				is_default: false,
+				deleted_at: sql<Date>`NOW()`,
+				updated_at: sql<Date>`NOW()`,
 			})
-		})
+			.where("owner_id", "=", idText)
+			.where("deleted_at", "is", null)
+			.execute()
+		const deleteAddressesResult = await ResultAsync.fromPromise(deleteAddresses, mapUnexpectedPgError)
+		if (deleteAddressesResult.isErr()) {
+			return err(deleteAddressesResult.error)
+		}
+
+		const deleteOwner = this.tx
+			.updateTable("owners")
+			.set({
+				deleted_at: sql<Date>`NOW()`,
+				updated_at: sql<Date>`NOW()`,
+			})
+			.where("id", "=", idText)
+			.where("deleted_at", "is", null)
+			.execute()
+		const deleteOwnerResult = await ResultAsync.fromPromise(deleteOwner, mapUnexpectedPgError)
+		if (deleteOwnerResult.isErr()) {
+			return err(deleteOwnerResult.error)
+		}
+
+		return ok(true)
 	}
 
-	findActiveForUpdate(_ctx: RequestContext, ownerId: number): ResultAsync<OwnerDbSnapshot | null, UnexpectedError> {
+	async findActiveForUpdate(_ctx: RequestContext, ownerId: number): Promise<Result<OwnerDbSnapshot | null, UnexpectedError>> {
 		const idText = String(ownerId)
 		const ownerQuery = this.tx
 			.selectFrom("owners")
@@ -294,134 +316,157 @@ export class PgOwnerRepository implements OwnerRepository {
 			.forUpdate()
 			.executeTakeFirst()
 
-		return ResultAsync.fromPromise(ownerQuery, mapUnexpectedPgError).andThen((ownerRow) => {
-			if (ownerRow === undefined) {
-				return okAsync(null)
-			}
+		const ownerResult = await ResultAsync.fromPromise(ownerQuery, mapUnexpectedPgError)
+		if (ownerResult.isErr()) {
+			return err(ownerResult.error)
+		}
+		const ownerRow = ownerResult.value
+		if (ownerRow === undefined) {
+			return ok(null)
+		}
 
-			const parsedOwnerId = parseSafePositiveInt8(ownerRow.id, "owners.id")
-			if (parsedOwnerId.isErr()) {
-				return errAsync(parsedOwnerId.error)
-			}
-			if (ownerRow.type !== "INDIVIDUAL" && ownerRow.type !== "JURISTIC") {
-				return errAsync(new UnexpectedError(`Unexpected owners.type: ${ownerRow.type}`, ownerRow.type))
-			}
-			if (ownerRow.type === "INDIVIDUAL" && !INDIVIDUAL_PREFIXES.has(ownerRow.prefix)) {
-				return errAsync(new UnexpectedError(`Unexpected INDIVIDUAL owners.prefix: ${ownerRow.prefix}`, ownerRow.prefix))
-			}
-			if (ownerRow.type === "JURISTIC" && !JURISTIC_PREFIXES.has(ownerRow.prefix)) {
-				return errAsync(new UnexpectedError(`Unexpected JURISTIC owners.prefix: ${ownerRow.prefix}`, ownerRow.prefix))
-			}
-			if (ownerRow.gender !== null && !GENDERS.has(ownerRow.gender)) {
-				return errAsync(new UnexpectedError(`Unexpected owners.gender: ${ownerRow.gender}`, ownerRow.gender))
-			}
-			if (!ACQUISITION_CHANNELS.has(ownerRow.acquisition_channel)) {
-				return errAsync(new UnexpectedError(`Unexpected owners.acquisition_channel: ${ownerRow.acquisition_channel}`, ownerRow.acquisition_channel))
-			}
+		const parsedOwnerId = parseSafePositiveInt8(ownerRow.id, "owners.id")
+		if (parsedOwnerId.isErr()) {
+			return err(parsedOwnerId.error)
+		}
+		if (ownerRow.type !== "INDIVIDUAL" && ownerRow.type !== "JURISTIC") {
+			return err(new UnexpectedError(`Unexpected owners.type: ${ownerRow.type}`, ownerRow.type))
+		}
+		if (ownerRow.type === "INDIVIDUAL" && !INDIVIDUAL_PREFIXES.has(ownerRow.prefix)) {
+			return err(new UnexpectedError(`Unexpected INDIVIDUAL owners.prefix: ${ownerRow.prefix}`, ownerRow.prefix))
+		}
+		if (ownerRow.type === "JURISTIC" && !JURISTIC_PREFIXES.has(ownerRow.prefix)) {
+			return err(new UnexpectedError(`Unexpected JURISTIC owners.prefix: ${ownerRow.prefix}`, ownerRow.prefix))
+		}
+		if (ownerRow.gender !== null && !GENDERS.has(ownerRow.gender)) {
+			return err(new UnexpectedError(`Unexpected owners.gender: ${ownerRow.gender}`, ownerRow.gender))
+		}
+		if (!ACQUISITION_CHANNELS.has(ownerRow.acquisition_channel)) {
+			return err(new UnexpectedError(`Unexpected owners.acquisition_channel: ${ownerRow.acquisition_channel}`, ownerRow.acquisition_channel))
+		}
 
-			const addressesQuery = this.tx
-				.selectFrom("owner_addresses")
-				.select(["id", "type", "is_default", "address_line", "subdistrict", "district", "province", "postal_code"])
-				.where("owner_id", "=", idText)
-				.where("deleted_at", "is", null)
-				.execute()
+		const addressesQuery = this.tx
+			.selectFrom("owner_addresses")
+			.select(["id", "type", "is_default", "address_line", "subdistrict", "district", "province", "postal_code"])
+			.where("owner_id", "=", idText)
+			.where("deleted_at", "is", null)
+			.execute()
+		const addressesRows = await ResultAsync.fromPromise(addressesQuery, mapUnexpectedPgError)
+		if (addressesRows.isErr()) {
+			return err(addressesRows.error)
+		}
+		const addressesResult = mapStoredAddresses(addressesRows.value)
+		if (addressesResult.isErr()) {
+			return err(addressesResult.error)
+		}
 
-			return ResultAsync.fromPromise(addressesQuery, mapUnexpectedPgError)
-				.andThen(mapStoredAddresses)
-				.andThen((addresses) => {
-					const consentsQuery = this.tx
-						.selectFrom("owner_consents")
-						.select(["type", "is_granted"])
-						.distinctOn("type")
-						.where("owner_id", "=", idText)
-						.orderBy("type", "asc")
-						.orderBy("consented_at", "desc")
-						.orderBy("id", "desc")
-						.execute()
+		const consentsQuery = this.tx
+			.selectFrom("owner_consents")
+			.select(["type", "is_granted"])
+			.distinctOn("type")
+			.where("owner_id", "=", idText)
+			.orderBy("type", "asc")
+			.orderBy("consented_at", "desc")
+			.orderBy("id", "desc")
+			.execute()
+		const consentRows = await ResultAsync.fromPromise(consentsQuery, mapUnexpectedPgError)
+		if (consentRows.isErr()) {
+			return err(consentRows.error)
+		}
+		const consentsResult = mapStoredConsents(consentRows.value)
+		if (consentsResult.isErr()) {
+			return err(consentsResult.error)
+		}
 
-					return ResultAsync.fromPromise(consentsQuery, mapUnexpectedPgError)
-						.andThen(mapStoredConsents)
-						.map(
-							(consents): OwnerDbSnapshot => ({
-								id: parsedOwnerId.value,
-								type: ownerRow.type as "INDIVIDUAL" | "JURISTIC",
-								prefix: ownerRow.prefix as IndividualOwnerPrefix | JuristicOwnerPrefix,
-								firstName: ownerRow.first_name,
-								lastName: ownerRow.last_name,
-								taxId: ownerRow.tax_id,
-								taxIdHash: ownerRow.tax_id_hash,
-								dateOfBirth: ownerRow.date_of_birth === null ? null : ownerRow.date_of_birth.toISOString().slice(0, 10),
-								gender: ownerRow.gender as OwnerGender | null,
-								phoneNo: ownerRow.phone_no,
-								email: ownerRow.email,
-								lineId: ownerRow.line_id,
-								acquisitionChannel: ownerRow.acquisition_channel as AcquisitionChannel,
-								addresses: addresses,
-								consents: consents,
-							})
-						)
-				})
+		return ok({
+			id: parsedOwnerId.value,
+			type: ownerRow.type,
+			prefix: ownerRow.prefix as IndividualOwnerPrefix | JuristicOwnerPrefix,
+			firstName: ownerRow.first_name,
+			lastName: ownerRow.last_name,
+			taxId: ownerRow.tax_id,
+			taxIdHash: ownerRow.tax_id_hash,
+			dateOfBirth: ownerRow.date_of_birth === null ? null : ownerRow.date_of_birth.toISOString().slice(0, 10),
+			gender: ownerRow.gender as OwnerGender | null,
+			phoneNo: ownerRow.phone_no,
+			email: ownerRow.email,
+			lineId: ownerRow.line_id,
+			acquisitionChannel: ownerRow.acquisition_channel as AcquisitionChannel,
+			addresses: addressesResult.value,
+			consents: consentsResult.value,
 		})
 	}
 
-	applyUpdate(_ctx: RequestContext, ownerId: number, plan: OwnerUpdatePlan): ResultAsync<void, ConflictError | UnexpectedError> {
+	async applyUpdate(_ctx: RequestContext, ownerId: number, plan: OwnerUpdatePlan): Promise<Result<void, ConflictError | UnexpectedError>> {
 		if (!plan.hasChanges) {
-			return okAsync(undefined)
+			return ok(undefined)
 		}
 
 		const idText = String(ownerId)
 		const updateOwner = this.tx.updateTable("owners").set(buildOwnerUpdateSet(plan.ownerColumns)).where("id", "=", idText).where("deleted_at", "is", null).execute()
+		const updateOwnerResult = await ResultAsync.fromPromise(updateOwner, mapOwnerWriteError)
+		if (updateOwnerResult.isErr()) {
+			return err(updateOwnerResult.error)
+		}
 
-		return ResultAsync.fromPromise(updateOwner, mapOwnerWriteError)
-			.andThen(() => {
-				if (plan.addresses.billing.kind !== "softDelete") {
-					return okAsync(undefined)
-				}
-				const softDeleteBilling = this.tx
-					.updateTable("owner_addresses")
-					.set({
-						is_default: false,
-						deleted_at: sql<Date>`NOW()`,
-						updated_at: sql<Date>`NOW()`,
-					})
-					.where("id", "=", String(plan.addresses.billing.id))
-					.where("owner_id", "=", idText)
-					.where("deleted_at", "is", null)
-					.execute()
+		if (plan.addresses.billing.kind === "softDelete") {
+			const softDeleteBilling = this.tx
+				.updateTable("owner_addresses")
+				.set({
+					is_default: false,
+					deleted_at: sql<Date>`NOW()`,
+					updated_at: sql<Date>`NOW()`,
+				})
+				.where("id", "=", String(plan.addresses.billing.id))
+				.where("owner_id", "=", idText)
+				.where("deleted_at", "is", null)
+				.execute()
+			const softDeleteResult = await ResultAsync.fromPromise(softDeleteBilling, mapOwnerWriteError)
+			if (softDeleteResult.isErr()) {
+				return err(softDeleteResult.error)
+			}
+		}
 
-				return ResultAsync.fromPromise(softDeleteBilling, mapOwnerWriteError).map(() => undefined)
-			})
-			.andThen(() => {
-				if (!plan.addresses.clearActiveDefaultFirst) {
-					return okAsync(undefined)
-				}
-				const clearDefault = this.tx
-					.updateTable("owner_addresses")
-					.set({
-						is_default: false,
-						updated_at: sql<Date>`NOW()`,
-					})
-					.where("owner_id", "=", idText)
-					.where("is_default", "=", true)
-					.where("deleted_at", "is", null)
-					.execute()
+		if (plan.addresses.clearActiveDefaultFirst) {
+			const clearDefault = this.tx
+				.updateTable("owner_addresses")
+				.set({
+					is_default: false,
+					updated_at: sql<Date>`NOW()`,
+				})
+				.where("owner_id", "=", idText)
+				.where("is_default", "=", true)
+				.where("deleted_at", "is", null)
+				.execute()
+			const clearDefaultResult = await ResultAsync.fromPromise(clearDefault, mapOwnerWriteError)
+			if (clearDefaultResult.isErr()) {
+				return err(clearDefaultResult.error)
+			}
+		}
 
-				return ResultAsync.fromPromise(clearDefault, mapOwnerWriteError).map(() => undefined)
-			})
-			.andThen(() => applyAddressSlotChange(this.tx, ownerId, idText, plan.addresses.residential))
-			.andThen(() => applyAddressSlotChange(this.tx, ownerId, idText, plan.addresses.billing))
-			.andThen(() => {
-				if (plan.consentsToAppend.length === 0) {
-					return okAsync(undefined)
-				}
-				const consentRows = plan.consentsToAppend.map((consent) => ({
-					owner_id: ownerId,
-					type: consent.type,
-					is_granted: consent.isGranted,
-					consented_at: sql<Date>`NOW()`,
-				}))
+		const residentialResult = await applyAddressSlotChange(this.tx, ownerId, idText, plan.addresses.residential)
+		if (residentialResult.isErr()) {
+			return err(residentialResult.error)
+		}
 
-				return ResultAsync.fromPromise(this.tx.insertInto("owner_consents").values(consentRows).execute(), mapOwnerWriteError).map(() => undefined)
-			})
+		const billingResult = await applyAddressSlotChange(this.tx, ownerId, idText, plan.addresses.billing)
+		if (billingResult.isErr()) {
+			return err(billingResult.error)
+		}
+
+		if (plan.consentsToAppend.length > 0) {
+			const consentRows = plan.consentsToAppend.map((consent) => ({
+				owner_id: ownerId,
+				type: consent.type,
+				is_granted: consent.isGranted,
+				consented_at: sql<Date>`NOW()`,
+			}))
+			const consentsResult = await ResultAsync.fromPromise(this.tx.insertInto("owner_consents").values(consentRows).execute(), mapOwnerWriteError)
+			if (consentsResult.isErr()) {
+				return err(consentsResult.error)
+			}
+		}
+
+		return ok(undefined)
 	}
 }

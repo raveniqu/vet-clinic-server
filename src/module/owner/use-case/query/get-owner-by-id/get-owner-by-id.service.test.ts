@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test"
-import { type Result, type ResultAsync, err, errAsync, ok, okAsync } from "neverthrow"
+import { type Result, err, ok } from "neverthrow"
 
 import { NotFoundError, RequestAbortedError, UnexpectedError } from "src/core/errors"
 import type { RequestContext } from "src/core/request-context"
@@ -88,7 +88,7 @@ function makeJuristicRecord(overrides?: Partial<JuristicOwnerProfileRecord>): Ju
 }
 
 function createFakeDeps(options: {
-	readonly findResult?: ResultAsync<OwnerProfileRecord | null, RequestAbortedError | UnexpectedError>
+	readonly findResult?: Result<OwnerProfileRecord | null, RequestAbortedError | UnexpectedError>
 	readonly decryptResult?: Result<string, UnexpectedError>
 }) {
 	const state = {
@@ -100,14 +100,14 @@ function createFakeDeps(options: {
 	}
 
 	const ownerReadRepo: OwnerReadRepository = {
-		findActiveById(ctx: RequestContext, ownerId: number) {
+		async findActiveById(ctx: RequestContext, ownerId: number) {
 			state.findCalls += 1
 			state.lastOwnerId = ownerId
 			state.seenCtx.push(ctx)
-			return options.findResult ?? okAsync(null)
+			return options.findResult ?? ok(null)
 		},
-		listActive() {
-			return okAsync({ totalItems: 0, items: [] })
+		async listActive() {
+			return ok({ totalItems: 0, items: [] })
 		},
 	}
 
@@ -129,7 +129,7 @@ describe("GetOwnerByIdService", () => {
 		describe("Happy cases", () => {
 			test("returns INDIVIDUAL profile with decrypted 13-digit taxId", async () => {
 				const record = makeIndividualRecord()
-				const { service, state } = createFakeDeps({ findResult: okAsync(record) })
+				const { service, state } = createFakeDeps({ findResult: ok(record) })
 				const ctx: RequestContext = { signal: new AbortController().signal }
 
 				const result = await service.execute(ctx, { ownerId: 1 })
@@ -150,7 +150,7 @@ describe("GetOwnerByIdService", () => {
 
 			test("returns JURISTIC profile with plaintext taxId without calling decrypt", async () => {
 				const record = makeJuristicRecord()
-				const { service, state } = createFakeDeps({ findResult: okAsync(record) })
+				const { service, state } = createFakeDeps({ findResult: ok(record) })
 				const ctx: RequestContext = { signal: new AbortController().signal }
 
 				const result = await service.execute(ctx, { ownerId: 2 })
@@ -166,7 +166,7 @@ describe("GetOwnerByIdService", () => {
 
 		describe("Unhappy cases", () => {
 			test("returns NotFoundError when read repository returns null", async () => {
-				const { service, state } = createFakeDeps({ findResult: okAsync(null) })
+				const { service, state } = createFakeDeps({ findResult: ok(null) })
 
 				const result = await service.execute({ signal: new AbortController().signal }, { ownerId: 99 })
 
@@ -183,7 +183,7 @@ describe("GetOwnerByIdService", () => {
 			test("returns RequestAbortedError before querying read repository when signal is already aborted", async () => {
 				const controller = new AbortController()
 				controller.abort("client closed")
-				const { service, state } = createFakeDeps({ findResult: okAsync(makeJuristicRecord()) })
+				const { service, state } = createFakeDeps({ findResult: ok(makeJuristicRecord()) })
 
 				const result = await service.execute({ signal: controller.signal }, { ownerId: 2 })
 
@@ -197,7 +197,7 @@ describe("GetOwnerByIdService", () => {
 
 			test("propagates RequestAbortedError from read repository", async () => {
 				const aborted = new RequestAbortedError("Request aborted", new Error("aborted"))
-				const { service } = createFakeDeps({ findResult: errAsync(aborted) })
+				const { service } = createFakeDeps({ findResult: err(aborted) })
 
 				const result = await service.execute({ signal: new AbortController().signal }, { ownerId: 1 })
 
@@ -209,7 +209,7 @@ describe("GetOwnerByIdService", () => {
 
 			test("propagates UnexpectedError from read repository", async () => {
 				const dbErr = new UnexpectedError("db down", new Error("ECONNREFUSED"))
-				const { service } = createFakeDeps({ findResult: errAsync(dbErr) })
+				const { service } = createFakeDeps({ findResult: err(dbErr) })
 
 				const result = await service.execute({ signal: new AbortController().signal }, { ownerId: 1 })
 
@@ -222,7 +222,7 @@ describe("GetOwnerByIdService", () => {
 			test("returns UnexpectedError when TaxIdCipher.decrypt fails for INDIVIDUAL owner", async () => {
 				const decryptErr = new UnexpectedError("Failed to decrypt tax_id", new Error("auth tag mismatch"))
 				const { service } = createFakeDeps({
-					findResult: okAsync(makeIndividualRecord()),
+					findResult: ok(makeIndividualRecord()),
 					decryptResult: err(decryptErr),
 				})
 

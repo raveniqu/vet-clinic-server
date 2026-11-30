@@ -1,7 +1,7 @@
 import { describe, expect, test } from "bun:test"
 import { AsyncLocalStorage } from "node:async_hooks"
 import { type LogRecord, configure, reset } from "@logtape/logtape"
-import { type Result, err, ok, okAsync } from "neverthrow"
+import { type Result, err, ok } from "neverthrow"
 
 import { createApp } from "src/app"
 import { ConflictError, DomainValidationError, NotFoundError, RequestAbortedError, UnexpectedError } from "src/core/errors"
@@ -198,12 +198,12 @@ function createInMemoryServiceApp() {
 		async run<T, E>(work: (repos: OwnerUnitOfWorkRepos) => Promise<Result<T, E>>) {
 			uowRuns += 1
 			return work({
-				sequences: { nextNumber: () => okAsync(1) },
+				sequences: { nextNumber: async () => ok(1) },
 				owners: {
-					create: () => okAsync(42),
-					softDeleteActive: () => okAsync(false),
-					findActiveForUpdate: () => okAsync(null),
-					applyUpdate: () => okAsync(undefined),
+					create: async () => ok(42),
+					softDeleteActive: async () => ok(false),
+					findActiveForUpdate: async () => ok(null),
+					applyUpdate: async () => ok(undefined),
 				},
 			})
 		},
@@ -836,12 +836,12 @@ describe("GET /api/v1/owners/:id", () => {
 			try {
 				let repoCalls = 0
 				const fakeRepo: OwnerReadRepository = {
-					findActiveById() {
+					async findActiveById() {
 						repoCalls += 1
-						return okAsync(null)
+						return ok(null)
 					},
-					listActive() {
-						return okAsync({ totalItems: 0, items: [] })
+					async listActive() {
+						return ok({ totalItems: 0, items: [] })
 					},
 				}
 				const fakeCipher: TaxIdCipher = {
@@ -1173,12 +1173,12 @@ describe("GET /api/v1/owners", () => {
 			try {
 				let repoCalls = 0
 				const fakeRepo: OwnerReadRepository = {
-					findActiveById() {
-						return okAsync(null)
+					async findActiveById() {
+						return ok(null)
 					},
-					listActive() {
+					async listActive() {
 						repoCalls += 1
-						return okAsync({ totalItems: 0, items: [] })
+						return ok({ totalItems: 0, items: [] })
 					},
 				}
 				const fakeCipher: TaxIdCipher = {
@@ -1232,12 +1232,12 @@ describe("DELETE /api/v1/owners/:id", () => {
 			const uow: UnitOfWork<OwnerUnitOfWorkRepos> = {
 				async run<T, E>(work: (repos: OwnerUnitOfWorkRepos) => Promise<Result<T, E>>) {
 					return work({
-						sequences: { nextNumber: () => okAsync(1) },
+						sequences: { nextNumber: async () => ok(1) },
 						owners: {
-							create: () => okAsync(42),
-							softDeleteActive: () => okAsync(false),
-							findActiveForUpdate: () => okAsync(null),
-							applyUpdate: () => okAsync(undefined),
+							create: async () => ok(42),
+							softDeleteActive: async () => ok(false),
+							findActiveForUpdate: async () => ok(null),
+							applyUpdate: async () => ok(undefined),
 						},
 					})
 				},
@@ -1347,12 +1347,12 @@ describe("DELETE /api/v1/owners/:id", () => {
 					async run<T, E>(work: (repos: OwnerUnitOfWorkRepos) => Promise<Result<T, E>>) {
 						uowRuns += 1
 						return work({
-							sequences: { nextNumber: () => okAsync(1) },
+							sequences: { nextNumber: async () => ok(1) },
 							owners: {
-								create: () => okAsync(42),
-								softDeleteActive: () => okAsync(true),
-								findActiveForUpdate: () => okAsync(null),
-								applyUpdate: () => okAsync(undefined),
+								create: async () => ok(42),
+								softDeleteActive: async () => ok(true),
+								findActiveForUpdate: async () => ok(null),
+								applyUpdate: async () => ok(undefined),
 							},
 						})
 					},

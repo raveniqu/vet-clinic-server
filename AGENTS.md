@@ -129,10 +129,9 @@ Feature-sliced OOP CQRS. Business logic never lives in routes: routes parse, del
 ### Errors (`neverthrow`)
 
 - No `throw` for expected failures. No `try/catch` in `domain/`, `use-case/`, `repository/`, `routes.ts`. No empty `catch`.
-- `async` functions return `Promise<Result<T, E>>` (`ok()`/`err()`), **never** `Promise<ResultAsync<...>>` (double wrap).
-- Non-`async` functions (repo methods) return `ResultAsync<T, E>`; wrap promises via `ResultAsync.fromPromise(promise, mapError)`.
-- Every repo method, inside or outside a tx, returns `ResultAsync` via `ResultAsync.fromPromise(query, mapPgError)`. Inside `KyselyUnitOfWork.run(...)`, returning `err(...)` triggers internal `RollbackSignal` → rollback. Do not switch to a throwing dialect inside transactions.
-- Branching: `await` each fallible `Result`, branch flat (`if / else if / else` or early `return err(...)`). Never mix sync `err(...)` and `ResultAsync` returns in one `.andThen()` callback (TS2769). Validate collections with `Result.combine(...)`.
+- `async` functions (services, repositories, DB helpers) return `Promise<Result<T, E>>` (`ok()`/`err()`), **never** `Promise<ResultAsync<...>>` (double wrap).
+- Wrap raw promises (Kysely queries, I/O) via `await ResultAsync.fromPromise(promise, mapError)` and check `if (res.isErr()) { return err(res.error) }`. Inside `KyselyUnitOfWork.run(...)`, returning `err(...)` triggers internal `RollbackSignal` → rollback. Do not switch to a throwing dialect inside transactions.
+- Branching: `await` each fallible `Result`, branch flat (`if / else if / else` or early `return err(...)`). Avoid `.andThen()` / `okAsync` / `errAsync` FP chaining. Validate collections with `Result.combine(...)`.
 - Unwrap once at the HTTP edge in `routes.ts` via `.match()`. Canonical error body: `type ErrorResponseBody = { error_message: string }`; no competing shapes. Status: parse/syntax & wire JSON schema validation → `400`, domain validation → `422`, not found → `404`, conflict → `409`, unexpected → `500` with `{ error_message: "Internal Server Error" }`.
 - `error-plugin.ts` (`onError`) = safety net only for Elysia validation errors, 404s, panics.
 - Log with LogTape at the boundary that handles the error, with context. No silent failures.

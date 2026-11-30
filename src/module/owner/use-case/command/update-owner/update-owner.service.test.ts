@@ -1,7 +1,7 @@
 import { describe, expect, test } from "bun:test"
 import { AsyncLocalStorage } from "node:async_hooks"
 import { type LogRecord, configure, reset } from "@logtape/logtape"
-import { type Result, type ResultAsync, err, errAsync, ok, okAsync } from "neverthrow"
+import { type Result, err, ok } from "neverthrow"
 
 import { ConflictError, DomainValidationError, NotFoundError, RequestAbortedError, UnexpectedError } from "src/core/errors"
 import type { RequestContext } from "src/core/request-context"
@@ -87,8 +87,8 @@ function makeUpdateRequest(overrides?: Partial<UpdateOwnerRequest>): UpdateOwner
 }
 
 function createFakeDeps(options?: {
-	readonly findActiveForUpdateResult?: ResultAsync<OwnerDbSnapshot | null, UnexpectedError>
-	readonly applyUpdateResult?: ResultAsync<void, ConflictError | UnexpectedError>
+	readonly findActiveForUpdateResult?: Result<OwnerDbSnapshot | null, UnexpectedError>
+	readonly applyUpdateResult?: Result<void, ConflictError | UnexpectedError>
 	readonly hashResult?: Result<string, UnexpectedError>
 }) {
 	const state = {
@@ -101,27 +101,27 @@ function createFakeDeps(options?: {
 	}
 
 	const sequences: RunningNumberSequenceRepository = {
-		nextNumber() {
-			return okAsync(1)
+		async nextNumber() {
+			return ok(1)
 		},
 	}
 
 	const owners: OwnerRepository = {
-		create() {
-			return okAsync(1)
+		async create() {
+			return ok(1)
 		},
-		softDeleteActive() {
-			return okAsync(true)
+		async softDeleteActive() {
+			return ok(true)
 		},
-		findActiveForUpdate(ctx: RequestContext) {
+		async findActiveForUpdate(ctx: RequestContext) {
 			state.seenCtx.push(ctx)
-			return options?.findActiveForUpdateResult ?? okAsync(makeIndividualSnapshot())
+			return options?.findActiveForUpdateResult ?? ok(makeIndividualSnapshot())
 		},
-		applyUpdate(ctx: RequestContext, _ownerId: number, plan: OwnerUpdatePlan) {
+		async applyUpdate(ctx: RequestContext, _ownerId: number, plan: OwnerUpdatePlan) {
 			state.seenCtx.push(ctx)
 			state.applyUpdateCalls += 1
 			state.appliedPlan = plan
-			return options?.applyUpdateResult ?? okAsync(undefined)
+			return options?.applyUpdateResult ?? ok(undefined)
 		},
 	}
 
@@ -232,7 +232,7 @@ describe("UpdateOwnerService", () => {
 			})
 
 			test("returns NotFoundError and rolls back when active owner does not exist", async () => {
-				const { service, state } = createFakeDeps({ findActiveForUpdateResult: okAsync(null) })
+				const { service, state } = createFakeDeps({ findActiveForUpdateResult: ok(null) })
 				const result = await service.execute({ signal: new AbortController().signal }, makeUpdateRequest())
 
 				expect(result.isErr()).toBe(true)
@@ -269,7 +269,7 @@ describe("UpdateOwnerService", () => {
 			test("propagates ConflictError and rolls back without emitting info log", async () => {
 				await withCapturedOwnerLogs(async (records) => {
 					const conflictErr = new ConflictError("An active owner with this phone_no already exists.", "uniq_owners_phone_no_live")
-					const { service, state } = createFakeDeps({ applyUpdateResult: errAsync(conflictErr) })
+					const { service, state } = createFakeDeps({ applyUpdateResult: err(conflictErr) })
 
 					const result = await service.execute({ signal: new AbortController().signal }, makeUpdateRequest({ phoneNo: "0899999999" }))
 

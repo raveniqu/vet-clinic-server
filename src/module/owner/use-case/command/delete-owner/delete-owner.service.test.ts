@@ -1,7 +1,7 @@
 import { describe, expect, test } from "bun:test"
 import { AsyncLocalStorage } from "node:async_hooks"
 import { type LogRecord, configure, reset } from "@logtape/logtape"
-import { type Result, errAsync, okAsync } from "neverthrow"
+import { type Result, err, ok } from "neverthrow"
 
 import { RequestAbortedError, UnexpectedError } from "src/core/errors"
 import type { RequestContext } from "src/core/request-context"
@@ -17,7 +17,7 @@ type FakeState = {
 	seenCtx: RequestContext[]
 }
 
-function createFakeDeps(softDeleteResult?: ReturnType<OwnerRepository["softDeleteActive"]>) {
+function createFakeDeps(softDeleteResult?: Result<boolean, UnexpectedError>) {
 	const state: FakeState = {
 		uowRuns: 0,
 		committed: 0,
@@ -27,25 +27,25 @@ function createFakeDeps(softDeleteResult?: ReturnType<OwnerRepository["softDelet
 	}
 
 	const sequences: RunningNumberSequenceRepository = {
-		nextNumber() {
-			return okAsync(1)
+		async nextNumber() {
+			return ok(1)
 		},
 	}
 
 	const owners: OwnerRepository = {
-		create() {
-			return okAsync(1)
+		async create() {
+			return ok(1)
 		},
-		softDeleteActive(ctx: RequestContext, ownerId: number) {
+		async softDeleteActive(ctx: RequestContext, ownerId: number) {
 			state.seenCtx.push(ctx)
 			state.deletedOwnerIds.push(ownerId)
-			return softDeleteResult ?? okAsync(true)
+			return softDeleteResult ?? ok(true)
 		},
-		findActiveForUpdate() {
-			return okAsync(null)
+		async findActiveForUpdate() {
+			return ok(null)
 		},
-		applyUpdate() {
-			return okAsync(undefined)
+		async applyUpdate() {
+			return ok(undefined)
 		},
 	}
 
@@ -92,7 +92,7 @@ describe("DeleteOwnerService", () => {
 		describe("Happy cases", () => {
 			test("soft-deletes active owner inside UoW, forwards ctx and ownerId, and logs only ownerId at info level", async () => {
 				await withCapturedOwnerLogs(async (records) => {
-					const { service, state } = createFakeDeps(okAsync(true))
+					const { service, state } = createFakeDeps(ok(true))
 					const ctx: RequestContext = { signal: new AbortController().signal }
 
 					const result = await service.execute(ctx, { ownerId: 42 })
@@ -113,7 +113,7 @@ describe("DeleteOwnerService", () => {
 
 			test("commits idempotent no-op without emitting any log when owner is unknown or already soft-deleted", async () => {
 				await withCapturedOwnerLogs(async (records) => {
-					const { service, state } = createFakeDeps(okAsync(false))
+					const { service, state } = createFakeDeps(ok(false))
 					const ctx: RequestContext = { signal: new AbortController().signal }
 
 					const result = await service.execute(ctx, { ownerId: 999 })
@@ -132,7 +132,7 @@ describe("DeleteOwnerService", () => {
 			test("returns RequestAbortedError before opening UoW transaction when RequestContext.signal is aborted", async () => {
 				const controller = new AbortController()
 				controller.abort("client disconnected")
-				const { service, state } = createFakeDeps(okAsync(true))
+				const { service, state } = createFakeDeps(ok(true))
 
 				const result = await service.execute({ signal: controller.signal }, { ownerId: 42 })
 
@@ -146,7 +146,7 @@ describe("DeleteOwnerService", () => {
 			test("rolls back, propagates UnexpectedError, and emits no info log when repository fails", async () => {
 				await withCapturedOwnerLogs(async (records) => {
 					const dbErr = new UnexpectedError("db connection lost", new Error("ECONNRESET"))
-					const { service, state } = createFakeDeps(errAsync(dbErr))
+					const { service, state } = createFakeDeps(err(dbErr))
 
 					const result = await service.execute({ signal: new AbortController().signal }, { ownerId: 42 })
 

@@ -1,6 +1,6 @@
 import { afterAll, beforeAll, beforeEach, describe, expect, test } from "bun:test"
 import { sql } from "kysely"
-import { errAsync } from "neverthrow"
+import { err } from "neverthrow"
 
 import { ConflictError, DomainValidationError, NotFoundError, UnexpectedError } from "src/core/errors"
 import type { RequestContext } from "src/core/request-context"
@@ -699,7 +699,7 @@ describe("PgOwnerRepository update & UpdateOwnerService (Postgres integration)",
 							create: repo.create.bind(repo),
 							softDeleteActive: repo.softDeleteActive.bind(repo),
 							findActiveForUpdate: repo.findActiveForUpdate.bind(repo),
-							applyUpdate: () => errAsync(new UnexpectedError("simulated mid-tx failure", new Error("boom"))),
+							applyUpdate: async () => err(new UnexpectedError("simulated mid-tx failure", new Error("boom"))),
 						},
 						sequences: new PgRunningNumberSequenceRepository(tx),
 					}
