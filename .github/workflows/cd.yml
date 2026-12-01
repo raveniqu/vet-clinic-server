@@ -1,0 +1,225 @@
+name: CD
+
+# DEV publisher: builds and pushes the private Docker image to GHCR tagged
+# `:latest`, then triggers the DEV Dokploy application to pull and deploy it.
+# Production is published separately by release.yml (on a `vX.Y.Z` git tag) and
+# advanced by a manual tag bump in Dokploy — see
+# docs/adr/0004-ci-cd-ghcr-and-tailscale-dokploy-deploy.md.
+#
+# CD publishes only after CI completes successfully ON MAIN. Even though ci.yml
+# currently triggers only on pushes to `main` and `workflow_dispatch`, both jobs
+# gate on BOTH `workflow_run.conclusion == 'success'` AND
+# `workflow_run.head_branch == 'main'`. Without the branch check, a manual
+# `workflow_dispatch` run of CI on a feature branch (or a future `pull_request`
+# trigger) would execute in the default-branch workflow_run context and push a
+# feature branch to `:latest` — the mutable tag DEV deploys (tag hijack). The
+# branch condition is load-bearing; do not remove it.
+#
+# The deploy job joins the tailnet via Tailscale Workload Identity Federation
+# (OIDC) as an ephemeral `tag:ci` node and reaches the Dokploy panel over
+# Tailscale (`--resolve <panel-host>:443:<vps-tailscale-ip>`), avoiding the
+# public Cloudflare edge. It triggers Dokploy asynchronously and ends when the
+# API returns 2xx (it does not wait for the container rollout).
+on:
+    workflow_run:
+        workflows: ["CI"]
+        types: [completed]
+
+permissions:
+    contents: read
+    packages: write
+
+concurrency:
+    # Key on the verified commit. A new run supersedes an in-flight build of the
+    # same commit; distinct commits build independently.
+    group: cd-${{ github.event.workflow_run.head_sha }}
+    cancel-in-progress: true
+
+jobs:
+    build-and-push:
+        name: Build Docker image and push to registry
+        runs-on: ubuntu-latest
+        # Only publish when the CI run that triggered us succeeded AND ran on
+        # main. See header comment for the tag-hijack risk on non-main runs.
+        if: ${{ github.event.workflow_run.conclusion == 'success' && github.event.workflow_run.head_branch == 'main' }}
+        steps:
+            - name: Checkout (the commit CI verified)
+              uses: actions/checkout@v7
+              with:
+                  ref: ${{ github.event.workflow_run.head_sha }}
+
+            - name: Log in to GHCR
+              uses: docker/login-action@v4
+              with:
+                  registry: ghcr.io
+                  username: ${{ github.actor }}
+                  password: ${{ secrets.GITHUB_TOKEN }}
+
+            - name: Docker metadata
+              id: meta
+              uses: docker/metadata-action@v6
+              with:
+                  images: ghcr.io/${{ github.repository }}
+                  # Never let the action mint `latest` implicitly — the only
+                  # `latest` this workflow publishes is the explicit main-branch
+                  # rule below (metadata-action's default flavor auto-adds
+                  # `latest` for semver/tag refs; see ADR-0004).
+                  flavor: |
+                      latest=false
+                  tags: |
+                      # main branch -> "latest" tag (the DEV Dokploy app tracks
+                      # and pulls this). The `head_branch == 'main'` gate above
+                      # limits us to main; `is_default_branch` keeps the tag
+                      # self-documenting if the trigger ever changes.
+                      type=raw,value=latest,enable={{is_default_branch}}
+
+            - name: Build and push image
+              uses: docker/build-push-action@v7
+              with:
+                  context: .
+                  push: true
+                  tags: ${{ steps.meta.outputs.tags }}
+                  labels: ${{ steps.meta.outputs.labels }}
+
+    deploy:
+        name: Trigger DEV deploy in Dokploy
+        runs-on: ubuntu-latest
+        needs: build-and-push
+        # Same gate as the build: only a CI-verified main commit deploys.
+        if: ${{ github.event.workflow_run.conclusion == 'success' && github.event.workflow_run.head_branch == 'main' }}
+        # Least privilege: this job does not read repo code or write packages;
+        # it only requests a GitHub OIDC JWT for Tailscale authentication.
+        permissions:
+            id-token: write
+        # Serialize deploys: two merges in quick succession must not race to
+        # restart the same DEV container. A single constant group queues the
+        # second deploy behind the first rather than canceling it.
+        concurrency:
+            group: dokploy-dev-deploy
+            cancel-in-progress: false
+        steps:
+            - name: Validate deploy configuration
+              env:
+                  TS_OAUTH_CLIENT_ID: ${{ secrets.TS_OAUTH_CLIENT_ID }}
+                  TS_AUDIENCE: ${{ secrets.TS_AUDIENCE }}
+                  DOKPLOY_VPS_TAILSCALE_IP: ${{ secrets.DOKPLOY_VPS_TAILSCALE_IP }}
+                  DOKPLOY_API_KEY: ${{ secrets.DOKPLOY_API_KEY }}
+                  DOKPLOY_BASIC_AUTH_USERNAME: ${{ secrets.DOKPLOY_BASIC_AUTH_USERNAME }}
+                  DOKPLOY_BASIC_AUTH_PASSWORD: ${{ secrets.DOKPLOY_BASIC_AUTH_PASSWORD }}
+                  DOKPLOY_URL: ${{ vars.DOKPLOY_URL }}
+                  DOKPLOY_APP_ID: ${{ vars.DOKPLOY_APP_ID }}
+              run: |
+                  set -euo pipefail
+                  missing=()
+                  for name in \
+                    TS_OAUTH_CLIENT_ID \
+                    TS_AUDIENCE \
+                    DOKPLOY_VPS_TAILSCALE_IP \
+                    DOKPLOY_API_KEY \
+                    DOKPLOY_BASIC_AUTH_USERNAME \
+                    DOKPLOY_BASIC_AUTH_PASSWORD \
+                    DOKPLOY_URL \
+                    DOKPLOY_APP_ID; do
+                    if [ -z "${!name:-}" ]; then
+                      missing+=("$name")
+                    fi
+                  done
+                  if [ "${#missing[@]}" -gt 0 ]; then
+                    echo "::error::Missing required GitHub secrets/variables: ${missing[*]}. See .github/workflows/README.md."
+                    exit 1
+                  fi
+
+            # Join the tailnet as an ephemeral `tag:ci` node via Tailscale
+            # Workload Identity Federation (zero static Tailscale secret).
+            # `ping` waits until peer keys propagate before the curl step runs.
+            - name: Connect to Tailscale
+              uses: tailscale/github-action@v4
+              with:
+                  oauth-client-id: ${{ secrets.TS_OAUTH_CLIENT_ID }}
+                  audience: ${{ secrets.TS_AUDIENCE }}
+                  tags: tag:ci
+                  ping: ${{ secrets.DOKPLOY_VPS_TAILSCALE_IP }}
+
+            # Dokploy does not auto-deploy on GHCR pushes, so this step triggers
+            # POST /api/application.deploy explicitly with `x-api-key`.
+            #
+            # CREDENTIAL SCOPE: a Dokploy API key is scoped to the whole panel
+            # instance, not one application. Treat DOKPLOY_API_KEY as high-value.
+            #
+            # WHY --resolve TO THE VPS TAILSCALE IP: resolving the panel
+            # hostname to the VPS's private Tailscale address (100.x.y.z) keeps
+            # the hostname — and therefore Traefik routing and TLS certificate
+            # verification — intact while routing strictly over Tailscale
+            # instead of the public Cloudflare edge (avoiding Bot Fight Mode and
+            # removing any need to expose or store the VPS public origin IP).
+            #
+            # BASIC AUTH LAYER: Traefik applies HTTP Basic auth middleware in
+            # front of the Dokploy panel, so the request sends BOTH
+            # `Authorization: Basic` (via curl `--user`, keeping the base64
+            # header out of shell/logs) AND `x-api-key` (consumed by Dokploy).
+            - name: Trigger Dokploy DEV deploy
+              env:
+                  DOKPLOY_VPS_TAILSCALE_IP: ${{ secrets.DOKPLOY_VPS_TAILSCALE_IP }}
+                  DOKPLOY_API_KEY: ${{ secrets.DOKPLOY_API_KEY }}
+                  DOKPLOY_BASIC_AUTH_USERNAME: ${{ secrets.DOKPLOY_BASIC_AUTH_USERNAME }}
+                  DOKPLOY_BASIC_AUTH_PASSWORD: ${{ secrets.DOKPLOY_BASIC_AUTH_PASSWORD }}
+                  DOKPLOY_URL: ${{ vars.DOKPLOY_URL }}
+                  DOKPLOY_APP_ID: ${{ vars.DOKPLOY_APP_ID }}
+              run: |
+                  set -euo pipefail
+                  url="${DOKPLOY_URL%/}/api/application.deploy"
+                  host=$(printf '%s\n' "$url" | awk -F/ '{print $3}')
+                  http_code=$(curl -sS -o /tmp/dokploy-body -w '%{http_code}' \
+                    --resolve "${host}:443:${DOKPLOY_VPS_TAILSCALE_IP}" \
+                    --location --request POST "$url" \
+                    --user "$DOKPLOY_BASIC_AUTH_USERNAME:$DOKPLOY_BASIC_AUTH_PASSWORD" \
+                    --header "x-api-key: $DOKPLOY_API_KEY" \
+                    --header "Content-Type: application/json" \
+                    --data-raw "{\"applicationId\":\"$DOKPLOY_APP_ID\"}")
+                  echo "HTTP $http_code"
+                  echo "--- response body ---"
+                  cat /tmp/dokploy-body
+                  echo ""
+                  if [ "$http_code" -lt 200 ] || [ "$http_code" -ge 300 ]; then
+                    echo "::error::Dokploy deploy trigger failed with HTTP $http_code"
+                    exit 1
+                  fi
+
+    cleanup:
+        name: Cleanup Old Docker Images
+        runs-on: ubuntu-latest
+        needs: build-and-push
+        permissions:
+            packages: write
+        steps:
+            # Pinned to v1.2.2 (commit d52806a). SHA-pinned per GitHub security
+            # guidance: a floating tag (@v1) could be moved to a compromised
+            # release. Bump deliberately by resolving the new tag's SHA.
+            #
+            # Permission gotcha: the workflow GITHUB_TOKEN is a `ghs_`
+            # app-installation token, so the action sees `token owns package =
+            # false` and routes DELETEs to /users/{owner}/packages/... (not
+            # /user/packages/...). That endpoint requires this repository to
+            # hold the **Admin** role on the GHCR package — `permissions:
+            # packages: write` above only grants Write. Without Admin, every
+            # DELETE 404s and the action swallows it as "already deleted",
+            # falsely reporting success while old versions remain.
+            #
+            # Manual post-first-push setup (not in version control — redo if the
+            # package is recreated/migrated):
+            #   GitHub Package settings -> Manage Actions access ->
+            #   add `raveniqu/vet-clinic-server` with role Admin.
+            #
+            # If 404s ever return for User-owned packages, the deterministic
+            # fallback is a Classic PAT owned by `raveniqu` (scopes
+            # write:packages + delete:packages) passed via a repo secret, which
+            # routes to /user/packages/....
+            - name: Prune stale image versions
+              uses: dataaxiom/ghcr-cleanup-action@d52806a0dc70b430571a37da1fde39733ffd640f
+              with:
+                  token: ${{ secrets.GITHUB_TOKEN }}
+                  package: ${{ github.event.repository.name }}
+                  delete-untagged: true
+                  keep-n-tagged: 3
+                  exclude-tags: '^v?\d+\.\d+\.\d+$'
+                  use-regex: true
