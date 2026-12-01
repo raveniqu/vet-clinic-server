@@ -83,7 +83,7 @@ Push git tag vX.Y.Z
 │ Job 2: deploy                          │  │ Job 3: cleanup                  │
 │  perms: id-token: write                │  │  perms: packages: write         │
 │  queue: dokploy-dev-deploy (no cancel) │  │                                 │
-│                                        │  │  ghcr-cleanup-action (pinned)   │
+│                                        │  │  ghcr-cleanup-action v1.3.0     │
 │  1. Validate 6 secrets + 2 vars        │  │  - delete untagged manifests    │
 │  2. Tailscale OIDC ─► ephemeral tag:ci │  │  - keep-n-tagged: 3             │
 │     + ping <VPS_TS_IP>                 │  │  - exclude ^v?\d+\.\d+\.\d+$    │

@@ -192,9 +192,13 @@ jobs:
         permissions:
             packages: write
         steps:
-            # Pinned to v1.2.2 (commit d52806a). SHA-pinned per GitHub security
+            # Pinned to v1.3.0 (commit ac45a8c). SHA-pinned per GitHub security
             # guidance: a floating tag (@v1) could be moved to a compromised
             # release. Bump deliberately by resolving the new tag's SHA.
+            #
+            # v1.3.0 (vs v1.2.2): fails the run when a version survives a 404
+            # on delete instead of silently "succeeding", keeps exclude-tags
+            # safe against delete-orphaned-images, and masks the token in logs.
             #
             # Permission gotcha: the workflow GITHUB_TOKEN is a `ghs_`
             # app-installation token, so the action sees `token owns package =
@@ -202,8 +206,9 @@ jobs:
             # /user/packages/...). That endpoint requires this repository to
             # hold the **Admin** role on the GHCR package — `permissions:
             # packages: write` above only grants Write. Without Admin, every
-            # DELETE 404s and the action swallows it as "already deleted",
-            # falsely reporting success while old versions remain.
+            # DELETE 404s and — before v1.3.0 — the action swallowed it as
+            # "already deleted", falsely reporting success while old versions
+            # remained.
             #
             # Manual post-first-push setup (not in version control — redo if the
             # package is recreated/migrated):
@@ -215,7 +220,7 @@ jobs:
             # write:packages + delete:packages) passed via a repo secret, which
             # routes to /user/packages/....
             - name: Prune stale image versions
-              uses: dataaxiom/ghcr-cleanup-action@d52806a0dc70b430571a37da1fde39733ffd640f
+              uses: dataaxiom/ghcr-cleanup-action@ac45a8c04b1eb4b27974ca79a0a74f344c93664b
               with:
                   token: ${{ secrets.GITHUB_TOKEN }}
                   package: ${{ github.event.repository.name }}
