@@ -171,7 +171,8 @@ Open **Tailscale Admin Console → Access controls** (`https://login.tailscale.c
 2. Click **Credential** → select **OpenID Connect**.
 3. Configure the credential:
    - **Issuer:** Select **GitHub Actions**
-   - **Subject:** `repo:raveniqu/vet-clinic-server:ref:refs/heads/main`
+   - **Subject:** `repo:raveniqu@357283407/vet-clinic-server@1472303417:ref:refs/heads/main`
+     *(GitHub repos created after July 15, 2026 emit immutable OIDC subject claims `repo:<owner>@<owner_id>/<repo>@<repo_id>:ref:refs/heads/<branch>` by default, not `repo:<owner>/<repo>:...`.)*
    - **Custom claims (optional, stricter):** `job_workflow_ref` = `raveniqu/vet-clinic-server/.github/workflows/cd.yml@refs/heads/main`
    - **Scopes:** Check **Auth Keys → Write** (`auth_keys`)
    - **Tags:** Select `tag:ci`
@@ -191,7 +192,7 @@ Open **Tailscale Admin Console → Access controls** (`https://login.tailscale.c
    **Pass:** prints `pong from <vps-name> (<VPS_TAILSCALE_IP>) ...`.
 2. **ACL scoping:** In **Tailscale Admin → Access controls → Preview rules**, select `tag:ci` as the source:
    - **Pass:** `<VPS_TAILSCALE_IP>:443` is **allowed**, and unrelated ports on the VPS (e.g. `22`, `5433`) and other devices are **not allowed** (if they are allowed, a broad `src: ["*"]` rule is still overriding it).
-3. **OIDC credential:** In **Settings → Trust credentials** (filter `Client type: OIDC`), confirm the entry lists **Scopes:** `auth_keys (write)`, **Tags:** `tag:ci`, and **Subject:** `repo:raveniqu/vet-clinic-server:ref:refs/heads/main`.
+3. **OIDC credential:** In **Settings → Trust credentials** (filter `Client type: OIDC`), confirm the entry lists **Scopes:** `auth_keys (write)`, **Tags:** `tag:ci`, and **Subject:** `repo:raveniqu@357283407/vet-clinic-server@1472303417:ref:refs/heads/main`.
 
 ---
 
@@ -445,7 +446,7 @@ git push origin v1.0.0
 
 | Symptom                                                                | Likely Cause                                                             | Fix                                                                                                                                                                                                                            |
 |------------------------------------------------------------------------|--------------------------------------------------------------------------|--------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------|
-| `Connect to Tailscale` fails with OIDC token exchange error            | Subject or Custom claim mismatch, or missing `auth_keys` scope           | Check **Tailscale Admin → Settings → Trust credentials** — Tailscale logs exact rejection reasons on the credential entry (not in the API response). Confirm Subject is `repo:raveniqu/vet-clinic-server:ref:refs/heads/main`. |
+| `Connect to Tailscale` fails with OIDC token exchange error            | Subject or Custom claim mismatch, or missing `auth_keys` scope           | Check **Tailscale Admin → Settings → Trust credentials** — Tailscale logs exact rejection reasons on the credential entry (not in the API response). Confirm Subject uses GitHub's immutable claim format `repo:raveniqu@357283407/vet-clinic-server@1472303417:ref:refs/heads/main`. |
 | `requested tags [tag:ci] are invalid or not permitted`                 | `tag:ci` missing from `tagOwners` or not selected on the OIDC credential | Add `"tag:ci": ["autogroup:admin"]` to `tagOwners` in ACLs and verify `tag:ci` is attached to the Trust credential.                                                                                                            |
 | `tailscale ping` times out in `Connect to Tailscale`                   | Tailscale ACL blocks `tag:ci` → VPS, or wrong `DOKPLOY_VPS_TAILSCALE_IP` | Verify the ACL rule allows `tag:ci` → `<VPS_TAILSCALE_IP>:443` and confirm the VPS is online in `tailscale status`.                                                                                                            |
 | `curl` returns `HTTP 401` with `www-authenticate: Basic`               | Wrong Traefik Basic Auth credentials                                     | Re-verify `DOKPLOY_BASIC_AUTH_USERNAME` / `DOKPLOY_BASIC_AUTH_PASSWORD` via Step 2 preflight.                                                                                                                                  |
