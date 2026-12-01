@@ -30,47 +30,94 @@ Push git tag vX.Y.Z
 
 ---
 
-## Workflow Anatomy — Why Each Step Exists
+## Workflows
 
 ### `ci.yml` — Fast Verification Gate on `main`
 
-- **Triggers (`push: branches: ["main"]`, `workflow_dispatch`):** Validates every merge/push to `main` and allows on-demand reruns. `pull_request` is omitted because developers run the done-gate locally before merging.
-- **`permissions: contents: read`:** Least privilege — CI only reads source code and never writes packages or tokens.
-- **`concurrency` (`cancel-in-progress: true`):** Supersedes stale CI runs when commits land on `main` back-to-back, saving runner minutes.
-- **Checkout (`actions/checkout@v7`):** Fetches the commit under test.
-- **Install Bun (`oven-sh/setup-bun@v2`, `bun-version: "1.4.x"`):** Pins CI to the same Bun minor as `Dockerfile` (`FROM oven/bun:1.4`) so runtime/compiler behavior matches the production binary.
-- **Install dependencies (`bun install --frozen-lockfile`):** Fails if `bun.lock` drifted from `package.json`, guaranteeing reproducible builds.
-- **Lint (`bun run lint`):** Enforces Biome formatting and lint rules before spending time on typechecking/tests.
-- **Typecheck (`bunx tsc --noEmit`):** Catches strict TypeScript errors (`noUncheckedIndexedAccess`, etc.) that `bun build` and `bun test` can miss or strip differently — mirrors the `AGENTS.md` done-gate.
-- **Run unit tests (`bun run test`):** Runs fast unit and in-process route tests while excluding `**/*.integration.test.ts` (which require Docker/Testcontainers).
-- **Build (`bun run build`):** Verifies the standalone binary compilation (`bun build --compile`) succeeds before handing off to CD's Docker build.
+```text
+[Trigger: push -> main | workflow_dispatch]
+     │  permissions: contents: read
+     │  concurrency: ci-<workflow>-<ref> (cancel-in-progress: true)
+     ▼
+┌──────────────────────────────────────────────────────────┐
+│ Job: lint-test-build  (ubuntu-latest)                    │
+│                                                          │
+│  1. Checkout             (actions/checkout@v7)           │
+│  2. Install Bun 1.4.x    (matches Dockerfile)            │
+│  3. bun install          (--frozen-lockfile)             │
+│  4. bun run lint         (Biome format + lint)           │
+│  5. bunx tsc --noEmit    (strict TS typecheck)           │
+│  6. bun run test         (unit + route; skips Docker)    │
+│  7. bun run build        (standalone binary compile)     │
+└───────────────────────────┬──────────────────────────────┘
+                            │
+              ┌─────────────┴─────────────┐
+              ▼                           ▼
+          [FAILED]                    [SUCCESS]
+         stop here              fires workflow_run("CI")
+                                     ──► cd.yml
+```
 
 ### `cd.yml` — DEV Image Publishing, Deploy Trigger, and Registry Cleanup
 
-- **Trigger (`workflow_run: ["CI"]`, `types: [completed]`):** Decouples image publishing from `ci.yml` so broken commits never build/push Docker images.
-- **`if: conclusion == 'success' && head_branch == 'main'` (on both `build-and-push` and `deploy`):** Load-bearing tag-hijack guard. `workflow_run` executes in the default-branch context even if someone manually ran `ci.yml` via `workflow_dispatch` on a feature branch (or if `pull_request` is ever re-added); without `head_branch == 'main'`, a non-main branch could overwrite `:latest` and deploy to DEV.
-- **Top-level `concurrency` (keyed on `head_sha`, `cancel-in-progress: true`):** Distinct commits build independently; re-running the same SHA supersedes an in-flight build of that SHA.
-- **Job `build-and-push`:**
-  - **Checkout (`ref: head_sha`):** Checks out the exact commit CI verified rather than whatever `main` moved to since CI started.
-  - **Log in to GHCR (`docker/login-action@v4`):** Authenticates to `ghcr.io` with the short-lived `GITHUB_TOKEN` (`packages: write`).
-  - **Docker metadata (`docker/metadata-action@v6`, `flavor: latest=false`, `type=raw,value=latest,enable={{is_default_branch}}`):** Generates OCI labels and explicitly mints `:latest` only for the default branch (`latest=false` prevents implicit `:latest` tagging).
-  - **Build and push image (`docker/build-push-action@v7`):** Builds the multi-stage distroless `Dockerfile` and pushes `ghcr.io/raveniqu/vet-clinic-server:latest`.
-- **Job `deploy`:**
-  - **`needs: build-and-push`:** Never asks Dokploy to pull an image before the new `:latest` is pushed.
-  - **`permissions: id-token: write`:** Job-scoped override (least privilege) — allows requesting a GitHub OIDC JWT for Tailscale while removing `contents` and `packages` permissions from the deploy job.
-  - **`concurrency` (`group: dokploy-dev-deploy`, `cancel-in-progress: false`):** Serializes DEV rollouts so rapid merges queue rather than cancel mid-trigger or race restarts.
-  - **Validate deploy configuration:** Fails in ~1 second with a clear list of missing secret/variable names before installing Tailscale.
-  - **Connect to Tailscale (`tailscale/github-action@v4` with OIDC + `ping`):** Joins the tailnet as a pre-approved ephemeral `tag:ci` node with zero static Tailscale secret; `ping` waits until peer keys propagate to the VPS so `curl` doesn't race node registration.
-  - **Trigger Dokploy DEV deploy (`curl --resolve` + `--user` + `x-api-key`):** Dokploy doesn't auto-deploy on GHCR pushes. `--resolve <panel-host>:443:<vps-ts-ip>` routes strictly over Tailscale while keeping Traefik hostname routing and TLS certificate verification intact; `--user` sends Traefik HTTP Basic Auth without leaking base64 strings into shell logs; `x-api-key` authenticates to Dokploy's deploy API.
-- **Job `cleanup`:**
-  - **`needs: build-and-push`, `permissions: packages: write`:** Runs in parallel with `deploy` once the new image is live.
-  - **Prune stale image versions (SHA-pinned `dataaxiom/ghcr-cleanup-action`):** Deletes untagged manifests left behind each time `:latest` moves and caps old tagged images (`keep-n-tagged: 3`), while excluding semver release tags (`^v?\d+\.\d+\.\d+$`) so production rollbacks remain intact. SHA-pinned against supply-chain tag tampering.
+```text
+[Trigger: workflow_run("CI", completed)]
+     │  concurrency: cd-<head_sha> (cancel-in-progress: true)
+     ▼
+┌──────────────────────────────────────────────────────────┐
+│ Gate: conclusion == 'success' AND head_branch == 'main'  │
+└──────┬───────────────────────────────────────────┬───────┘
+       │ false (failed CI / non-main dispatch)     │ true
+       ▼                                           ▼
+   [SKIPPED]    ┌────────────────────────────────────────────────────┐
+                │ Job 1: build-and-push (contents:read, packages:wr) │
+                │  1. Checkout verified commit (ref: head_sha)       │
+                │  2. Login ghcr.io (GITHUB_TOKEN)                   │
+                │  3. Metadata: latest=false + explicit :latest      │
+                │  4. Build & push ─► ghcr.io/.../server:latest      │
+                └─────────────────────────┬──────────────────────────┘
+                                          │
+              ┌───────────────────────────┴───────────────────────┐
+              ▼ (parallel)                                        ▼ (parallel)
+┌────────────────────────────────────────┐  ┌─────────────────────────────────┐
+│ Job 2: deploy                          │  │ Job 3: cleanup                  │
+│  perms: id-token: write                │  │  perms: packages: write         │
+│  queue: dokploy-dev-deploy (no cancel) │  │                                 │
+│                                        │  │  ghcr-cleanup-action (pinned)   │
+│  1. Validate 6 secrets + 2 vars        │  │  - delete untagged manifests    │
+│  2. Tailscale OIDC ─► ephemeral tag:ci │  │  - keep-n-tagged: 3             │
+│     + ping <VPS_TS_IP>                 │  │  - exclude ^v?\d+\.\d+\.\d+$    │
+│  3. curl --resolve <host>:443:<TS_IP>  │  │    (keeps prod release tags)    │
+│     --user (Traefik Basic Auth)        │  └─────────────────────────────────┘
+│     -H x-api-key (Dokploy API)         │
+│     POST /api/application.deploy       │
+└───────────────────┬────────────────────┘
+                    ▼
+  VPS tailscale0:443 ─► Traefik ─► Dokploy ─► pulls :latest ─► DEV container
+```
 
 ### `release.yml` — Production Immutable Image Publisher
 
-- **Trigger (`push: tags: ["v*"]`):** Separate from `cd.yml` because tag pushes don't fire `ci.yml` (`push: branches: ["main"]`) and `workflow_run` hides the tag ref behind `refs/heads/main`. Intentionally has no CI gate (procedural: tag only CI-green `main` commits) and no deploy step (production advances deliberately via manual tag bump in Dokploy).
-- **`concurrency` (keyed on `github.ref`):** Each release tag builds independently.
-- **Checkout → Log in to GHCR → Docker metadata (`flavor: latest=false`, `type=semver,pattern={{version}}`) → Build and push:** Publishes `ghcr.io/raveniqu/vet-clinic-server:<X.Y.Z>` without touching `:latest` (so DEV is never silently affected by a release tag).
+```text
+[Trigger: push git tag v*]  (e.g. git tag v1.2.3 && git push origin v1.2.3)
+     │  permissions: contents: read, packages: write
+     │  concurrency: release-<ref> (cancel-in-progress: true)
+     │  note: no CI gate (procedural: tag only CI-green main commits)
+     ▼
+┌──────────────────────────────────────────────────────────┐
+│ Job: build-and-push  (ubuntu-latest)                     │
+│                                                          │
+│  1. Checkout tagged commit                               │
+│  2. Login ghcr.io            (GITHUB_TOKEN)              │
+│  3. Metadata: latest=false   (DEV :latest untouched!)    │
+│     type=semver -> tag 1.2.3                             │
+│  4. Build & push ─► ghcr.io/.../server:1.2.3             │
+└───────────────────────────┬──────────────────────────────┘
+                            │ (no auto-deploy)
+                            ▼
+          Operator updates tag to 1.2.3 in Dokploy
+                 and clicks Deploy (PROD)
+```
 
 ---
 
