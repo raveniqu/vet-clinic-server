@@ -177,8 +177,8 @@ Open **Tailscale Admin Console → Access controls** (`https://login.tailscale.c
    - **Tags:** Select `tag:ci`
 4. Click **Generate credential**.
 5. Copy both generated values (you can view them again later in Trust credentials):
-   - **Client ID** → will become GitHub secret `TS_OAUTH_CLIENT_ID`
-   - **Audience** (format: `api.tailscale.com/<client-id>`) → will become GitHub secret `TS_AUDIENCE`
+   - **Client ID** → will become GitHub secret `TAILSCALE_OAUTH_CLIENT_ID`
+   - **Audience** (format: `api.tailscale.com/<client-id>`) → will become GitHub secret `TAILSCALE_AUDIENCE`
 
 ### Verify Step 1
 
@@ -341,8 +341,8 @@ Open **GitHub → `raveniqu/vet-clinic-server` → Settings → Secrets and vari
 
 | Name                          | Value                                                           | Used by             |
 |-------------------------------|-----------------------------------------------------------------|---------------------|
-| `TS_OAUTH_CLIENT_ID`          | Tailscale OIDC Client ID from Step 1.3                          | `cd.yml` (`deploy`) |
-| `TS_AUDIENCE`                 | Tailscale OIDC Audience (`api.tailscale.com/...`) from Step 1.3 | `cd.yml` (`deploy`) |
+| `TAILSCALE_OAUTH_CLIENT_ID`   | Tailscale OIDC Client ID from Step 1.3                          | `cd.yml` (`deploy`) |
+| `TAILSCALE_AUDIENCE`          | Tailscale OIDC Audience (`api.tailscale.com/...`) from Step 1.3 | `cd.yml` (`deploy`) |
 | `DOKPLOY_VPS_TAILSCALE_IP`    | VPS Tailscale IPv4 (`100.x.y.z`) from Step 1.1                  | `cd.yml` (`deploy`) |
 | `DOKPLOY_API_KEY`             | Dokploy instance API key from Step 4.4                          | `cd.yml` (`deploy`) |
 | `DOKPLOY_BASIC_AUTH_USERNAME` | Traefik Basic Auth username for Dokploy panel                   | `cd.yml` (`deploy`) |
@@ -366,7 +366,7 @@ gh secret list
 gh variable list
 ```
 
-- **Pass:** `gh secret list` shows all **6** secret names (`TS_OAUTH_CLIENT_ID`, `TS_AUDIENCE`, `DOKPLOY_VPS_TAILSCALE_IP`, `DOKPLOY_API_KEY`, `DOKPLOY_BASIC_AUTH_USERNAME`, `DOKPLOY_BASIC_AUTH_PASSWORD`), and `gh variable list` shows `DOKPLOY_URL` (starts with `https://`, no trailing `/`) and `DOKPLOY_APP_ID` (exact match to Step 4.4).
+- **Pass:** `gh secret list` shows all **6** secret names (`TAILSCALE_OAUTH_CLIENT_ID`, `TAILSCALE_AUDIENCE`, `DOKPLOY_VPS_TAILSCALE_IP`, `DOKPLOY_API_KEY`, `DOKPLOY_BASIC_AUTH_USERNAME`, `DOKPLOY_BASIC_AUTH_PASSWORD`), and `gh variable list` shows `DOKPLOY_URL` (starts with `https://`, no trailing `/`) and `DOKPLOY_APP_ID` (exact match to Step 4.4).
 
 ---
 
