@@ -30,6 +30,8 @@ coverage*
 
 # Repo docs, tooling, and type config that never enter the image
 .agents
+.apidog
+.github
 .zcode
 .husky
 docs
