@@ -103,21 +103,16 @@ Open **Tailscale Admin Console → Access controls** (`https://login.tailscale.c
 
 ```jsonc
 {
-	"tagOwners": {
-		"tag:ci": ["autogroup:admin"],
-	},
-	"acls": [
-		// Keep your existing human/server rules here.
-		// IMPORTANT: If your policy currently has the default allow-all rule
-		//   { "action": "accept", "src": ["*"], "dst": ["*:*"] }
-		// narrow its "src" to ["autogroup:member"] (plus any server tags you need),
-		// otherwise "*" still grants tag:ci access to your entire tailnet.
-		{
-			"action": "accept",
-			"src": ["tag:ci"],
-			"dst": ["<VPS_TAILSCALE_IP>:443"],
-		},
-	],
+    "tagOwners": {
+        "tag:ci": ["autogroup:admin"]
+    },
+    "acls": [
+        {
+            "action": "accept",
+            "src": ["tag:ci"],
+            "dst": ["<VPS_TAILSCALE_IP>:443"]
+        }
+    ]
 }
 ```
 
@@ -141,9 +136,11 @@ Open **Tailscale Admin Console → Access controls** (`https://login.tailscale.c
 ### Verify Step 1
 
 1. **VPS reachable over Tailscale:**
+
    ```bash
    tailscale ping <VPS_TAILSCALE_IP>
    ```
+
    **Pass:** prints `pong from <vps-name> (<VPS_TAILSCALE_IP>) ...`.
 2. **ACL scoping:** In **Tailscale Admin → Access controls → Preview rules**, select `tag:ci` as the source:
    - **Pass:** `<VPS_TAILSCALE_IP>:443` is **allowed**, and unrelated ports on the VPS (e.g. `22`, `5433`) and other devices are **not allowed** (if they are allowed, a broad `src: ["*"]` rule is still overriding it).
@@ -203,9 +200,11 @@ Because `ghcr.io/raveniqu/vet-clinic-server` is a **private** package, Dokploy n
 
 1. In Dokploy → **Settings → Registry**, clicking **Test Registry** on the GHCR entry succeeds with no authentication error.
 2. (Optional local check) Verify the PAT directly with Docker:
+
    ```bash
    echo "<PAT>" | docker login ghcr.io -u raveniqu --password-stdin && docker logout ghcr.io
    ```
+
    **Pass:** prints `Login Succeeded`.
 
 ---
@@ -260,6 +259,7 @@ TAX_ID_HMAC_KEY=<64-hex-chars>
 ```
 
 Operational notes from the codebase:
+
 - **Startup DB check:** [`src/index.ts`](../../src/index.ts) runs `waitForDbReady(db)` before listening (retries up to 30s and asserts `db.ro` reports `default_transaction_read_only = on`). A misconfigured DB URL or network exits with code `1` loudly in container logs.
 - **Health endpoint:** [`src/shared/http/health-plugin.ts`](../../src/shared/http/health-plugin.ts) serves `GET /api/v1/health` → `204 No Content`. (The image is distroless with no `curl`/`sh`, so configure HTTP health checks at the proxy/external layer rather than inside the container.)
 - **Graceful shutdown:** [`src/index.ts`](../../src/index.ts) drains connections on `SIGTERM` with an `11s` forced-exit timer. If you configure a stop grace period in Dokploy's Swarm/Advanced settings, set `stop_grace_period` ≥ `15s` so Docker does not send `SIGKILL` at the 10s default.
@@ -275,9 +275,11 @@ Operational notes from the codebase:
 
 1. **Provider & Registry:** Dokploy app → **General** shows Docker image `ghcr.io/raveniqu/vet-clinic-server:latest`, GHCR registry selected, Auto Deploy off.
 2. **Domain DNS:**
+
    ```bash
    dig +short <your-dev-api-domain>
    ```
+
    **Pass:** returns your VPS IP or Cloudflare proxy IPs (not empty / `NXDOMAIN`).
 3. **Environment completeness:** Confirm in Dokploy's **Environment** tab that `DATABASE_RW_URL`, `DATABASE_RO_URL`, `TAX_ID_ENCRYPTION_KEY` (64 hex chars), `TAX_ID_HMAC_KEY` (≥ 64 hex chars), `CORS_ORIGINS`, `PORT=3000`, and `NODE_ENV=production` are all saved (no blank values or unreplaced `<...>` placeholders).
 4. **API key listed:** Dokploy → **Settings → Profile → API/CLI Keys** shows the key you plan to use as active. (Do not click **Deploy** yet — the GHCR image does not exist until Step 6.)
@@ -290,21 +292,21 @@ Open **GitHub → `raveniqu/vet-clinic-server` → Settings → Secrets and vari
 
 ### Repository Secrets (`Secrets` tab)
 
-| Name | Value | Used by |
-|---|---|---|
-| `TS_OAUTH_CLIENT_ID` | Tailscale OIDC Client ID from Step 1.3 | `cd.yml` (`deploy`) |
-| `TS_AUDIENCE` | Tailscale OIDC Audience (`api.tailscale.com/...`) from Step 1.3 | `cd.yml` (`deploy`) |
-| `DOKPLOY_VPS_TAILSCALE_IP` | VPS Tailscale IPv4 (`100.x.y.z`) from Step 1.1 | `cd.yml` (`deploy`) |
-| `DOKPLOY_API_KEY` | Dokploy instance API key from Step 4.4 | `cd.yml` (`deploy`) |
-| `DOKPLOY_BASIC_AUTH_USERNAME` | Traefik Basic Auth username for Dokploy panel | `cd.yml` (`deploy`) |
-| `DOKPLOY_BASIC_AUTH_PASSWORD` | Traefik Basic Auth password for Dokploy panel | `cd.yml` (`deploy`) |
+| Name                          | Value                                                           | Used by             |
+|-------------------------------|-----------------------------------------------------------------|---------------------|
+| `TS_OAUTH_CLIENT_ID`          | Tailscale OIDC Client ID from Step 1.3                          | `cd.yml` (`deploy`) |
+| `TS_AUDIENCE`                 | Tailscale OIDC Audience (`api.tailscale.com/...`) from Step 1.3 | `cd.yml` (`deploy`) |
+| `DOKPLOY_VPS_TAILSCALE_IP`    | VPS Tailscale IPv4 (`100.x.y.z`) from Step 1.1                  | `cd.yml` (`deploy`) |
+| `DOKPLOY_API_KEY`             | Dokploy instance API key from Step 4.4                          | `cd.yml` (`deploy`) |
+| `DOKPLOY_BASIC_AUTH_USERNAME` | Traefik Basic Auth username for Dokploy panel                   | `cd.yml` (`deploy`) |
+| `DOKPLOY_BASIC_AUTH_PASSWORD` | Traefik Basic Auth password for Dokploy panel                   | `cd.yml` (`deploy`) |
 
 ### Repository Variables (`Variables` tab)
 
-| Name | Value | Used by |
-|---|---|---|
-| `DOKPLOY_URL` | Panel base URL, e.g. `https://dokploy.yourdomain.com` | `cd.yml` (`deploy`) |
-| `DOKPLOY_APP_ID` | DEV Dokploy Application ID from Step 4.4 | `cd.yml` (`deploy`) |
+| Name             | Value                                                 | Used by             |
+|------------------|-------------------------------------------------------|---------------------|
+| `DOKPLOY_URL`    | Panel base URL, e.g. `https://dokploy.yourdomain.com` | `cd.yml` (`deploy`) |
+| `DOKPLOY_APP_ID` | DEV Dokploy Application ID from Step 4.4              | `cd.yml` (`deploy`) |
 
 > Neither `ci.yml` nor `release.yml` requires any custom secrets or variables — `release.yml` uses the built-in `GITHUB_TOKEN`.
 
@@ -352,9 +354,11 @@ Why this is mandatory: `cleanup` authenticates with `GITHUB_TOKEN`, which routes
    - *Follow-up check on your **second** merge to `main`:* open **Packages → `vet-clinic-server` → Versions** and confirm the previous untagged manifest was deleted rather than accumulating.
 3. **Dokploy container startup:** In Dokploy → `vet-clinic-server-dev` → **Deployments** and **Logs**, confirm the deployment succeeded and logs include `Server listening on port 3000` (no `Database startup check failed` or `Invalid environment configuration` errors).
 4. **Live HTTP smoke test:**
+
    ```bash
    curl -i https://<your-dev-api-domain>/api/v1/health
    ```
+
    **Pass:** returns `HTTP/2 204` (empty body) with security headers (`x-content-type-options: nosniff`, `cache-control: no-store`).
 
 ---
@@ -372,32 +376,34 @@ git tag v1.0.0
 git push origin v1.0.0
 ```
 
-3. Watch the **Release** workflow push `ghcr.io/raveniqu/vet-clinic-server:1.0.0` (`:latest` stays untouched so DEV is unaffected).
-4. Apply any required production database schema changes before/during rollout.
-5. In the **production** Dokploy application, update the Docker image tag to `1.0.0` (`ghcr.io/raveniqu/vet-clinic-server:1.0.0`) and click **Deploy**.
+1. Watch the **Release** workflow push `ghcr.io/raveniqu/vet-clinic-server:1.0.0` (`:latest` stays untouched so DEV is unaffected).
+2. Apply any required production database schema changes before/during rollout.
+3. In the **production** Dokploy application, update the Docker image tag to `1.0.0` (`ghcr.io/raveniqu/vet-clinic-server:1.0.0`) and click **Deploy**.
 
 ### Verify Step 7
 
 1. **GHCR tags:** In **GitHub → Packages → `vet-clinic-server` → Versions**, confirm the new immutable tag `1.0.0` exists **and** `:latest` was not moved by the release run.
 2. **Production rollout:** In Dokploy's production app **Logs**, confirm `Server listening on port 3000`.
 3. **Live HTTP smoke test:**
+
    ```bash
    curl -i https://<your-prod-api-domain>/api/v1/health
    ```
+
    **Pass:** returns `HTTP/2 204`.
 
 ---
 
 ## Troubleshooting
 
-| Symptom | Likely Cause | Fix |
-|---|---|---|
-| `Connect to Tailscale` fails with OIDC token exchange error | Subject or Custom claim mismatch, or missing `auth_keys` scope | Check **Tailscale Admin → Settings → Trust credentials** — Tailscale logs exact rejection reasons on the credential entry (not in the API response). Confirm Subject is `repo:raveniqu/vet-clinic-server:ref:refs/heads/main`. |
-| `requested tags [tag:ci] are invalid or not permitted` | `tag:ci` missing from `tagOwners` or not selected on the OIDC credential | Add `"tag:ci": ["autogroup:admin"]` to `tagOwners` in ACLs and verify `tag:ci` is attached to the Trust credential. |
-| `tailscale ping` times out in `Connect to Tailscale` | Tailscale ACL blocks `tag:ci` → VPS, or wrong `DOKPLOY_VPS_TAILSCALE_IP` | Verify the ACL rule allows `tag:ci` → `<VPS_TAILSCALE_IP>:443` and confirm the VPS is online in `tailscale status`. |
-| `curl` returns `HTTP 401` with `www-authenticate: Basic` | Wrong Traefik Basic Auth credentials | Re-verify `DOKPLOY_BASIC_AUTH_USERNAME` / `DOKPLOY_BASIC_AUTH_PASSWORD` via Step 2 preflight. |
-| `curl` returns `HTTP 401` JSON `{"message":"Unauthorized"}` | Invalid or revoked `DOKPLOY_API_KEY` | Regenerate key in Dokploy → Settings → Profile → API/CLI Keys and update the GitHub secret. |
-| `curl` returns `HTTP 404` or `400` from Dokploy | Wrong `DOKPLOY_APP_ID` or `DOKPLOY_URL` | Verify `DOKPLOY_APP_ID` matches the application ID in Dokploy and `DOKPLOY_URL` has the panel origin only. |
-| Dokploy deploy fails with `unauthorized` / `denied` pulling GHCR image | Missing/expired `read:packages` PAT in Dokploy registry | Re-test the GHCR registry in Dokploy → Settings → Registry (Step 3) and confirm the app selects that registry. |
-| DEV container crashes on boot (`exit 1`) | Missing/invalid env var or DB unreachable / `db.ro` not read-only | Read container logs in Dokploy: `loadConfig` prints exact schema errors, and `waitForDbReady` logs connection or `default_transaction_read_only` errors. |
-| `cleanup` reports success, but untagged GHCR versions pile up | Repo lacks **Admin** role on the GHCR package | Repeat Step 6.2 (**Package settings → Manage Actions access → Admin**). If User-owned package `404`s persist, switch `cleanup` token to a Classic PAT (`write:packages`, `delete:packages`). |
+| Symptom                                                                | Likely Cause                                                             | Fix                                                                                                                                                                                                                            |
+|------------------------------------------------------------------------|--------------------------------------------------------------------------|--------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------|
+| `Connect to Tailscale` fails with OIDC token exchange error            | Subject or Custom claim mismatch, or missing `auth_keys` scope           | Check **Tailscale Admin → Settings → Trust credentials** — Tailscale logs exact rejection reasons on the credential entry (not in the API response). Confirm Subject is `repo:raveniqu/vet-clinic-server:ref:refs/heads/main`. |
+| `requested tags [tag:ci] are invalid or not permitted`                 | `tag:ci` missing from `tagOwners` or not selected on the OIDC credential | Add `"tag:ci": ["autogroup:admin"]` to `tagOwners` in ACLs and verify `tag:ci` is attached to the Trust credential.                                                                                                            |
+| `tailscale ping` times out in `Connect to Tailscale`                   | Tailscale ACL blocks `tag:ci` → VPS, or wrong `DOKPLOY_VPS_TAILSCALE_IP` | Verify the ACL rule allows `tag:ci` → `<VPS_TAILSCALE_IP>:443` and confirm the VPS is online in `tailscale status`.                                                                                                            |
+| `curl` returns `HTTP 401` with `www-authenticate: Basic`               | Wrong Traefik Basic Auth credentials                                     | Re-verify `DOKPLOY_BASIC_AUTH_USERNAME` / `DOKPLOY_BASIC_AUTH_PASSWORD` via Step 2 preflight.                                                                                                                                  |
+| `curl` returns `HTTP 401` JSON `{"message":"Unauthorized"}`            | Invalid or revoked `DOKPLOY_API_KEY`                                     | Regenerate key in Dokploy → Settings → Profile → API/CLI Keys and update the GitHub secret.                                                                                                                                    |
+| `curl` returns `HTTP 404` or `400` from Dokploy                        | Wrong `DOKPLOY_APP_ID` or `DOKPLOY_URL`                                  | Verify `DOKPLOY_APP_ID` matches the application ID in Dokploy and `DOKPLOY_URL` has the panel origin only.                                                                                                                     |
+| Dokploy deploy fails with `unauthorized` / `denied` pulling GHCR image | Missing/expired `read:packages` PAT in Dokploy registry                  | Re-test the GHCR registry in Dokploy → Settings → Registry (Step 3) and confirm the app selects that registry.                                                                                                                 |
+| DEV container crashes on boot (`exit 1`)                               | Missing/invalid env var or DB unreachable / `db.ro` not read-only        | Read container logs in Dokploy: `loadConfig` prints exact schema errors, and `waitForDbReady` logs connection or `default_transaction_read_only` errors.                                                                       |
+| `cleanup` reports success, but untagged GHCR versions pile up          | Repo lacks **Admin** role on the GHCR package                            | Repeat Step 6.2 (**Package settings → Manage Actions access → Admin**). If User-owned package `404`s persist, switch `cleanup` token to a Classic PAT (`write:packages`, `delete:packages`).                                   |
