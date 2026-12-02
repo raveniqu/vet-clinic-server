@@ -14,6 +14,7 @@ Default pipeline for API/feature tickets in this repo:
 1. **Fresh session for implementation:** Stop after `/to-tickets` and prompt the user to start a fresh session for `implement` / `implement-spec`.
 2. **Skills during implementation:** Read and apply `ponytail`, plus `elysiajs` whenever a feature or API endpoint is involved.
 3. **Do not jump stages:** Only write glossary/ADR docs during `wayfinder` / `grill-with-docs`, Spec issue during `to-spec`, and tracer-bullet tickets during `to-tickets`.
+4. **Parallel Apidog work & local-first E2E:** Author and update Apidog resources (endpoint specs, shared schemas, test cases, scenarios) in parallel with backend implementation instead of waiting for DEV deployment. Resolve Apidog project/suite/environment IDs via `apidog` CLI (asking the user if multiple choices exist), verify against `Localhost` first, then re-run against `DEV` after merge/deploy (and any manual DEV SQL).
 
 ## GitHub Issue Hierarchy & Links
 

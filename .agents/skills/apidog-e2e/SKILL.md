@@ -11,7 +11,7 @@ description: >-
 
 - **Endpoint Test Cases**: Create focused cases under the API endpoint (`TC-01`, `TC-02`, ...) via `apidog test-case` (validating JSON payloads with `apidog cli-schema validate`), bound to the matching `responseId` so Apidog **Response Validation (Contract testing)** runs automatically.
 - **Test Scenarios**: Create/manage scenarios with `apidog test-scenario` (e.g. `GET List owners`), organizing cases into groups (`Happy Case`, `Boundary Case`, `Validation Case`, `Conflict Case`) with `SYNC_WITH_TEST_CASE` bindings where applicable.
-- **Test Suite**: Import each API's Test Scenario into **1 `Regression Suite`** (`7725`) targeting `DEV` (`environmentId: 7013004`). Run locally via `apidog run --test-suite 7725 -e 7013005 -r cli` (or `-e 7013004` for DEV).
+- **Test Suite**: Import each API's Test Scenario into **1 `Regression Suite`** (`<suiteId>`) targeting `DEV` (`<devEnvId>`). Run locally via `apidog run --test-suite <suiteId> -e <localEnvId> -r cli` (or `-e <devEnvId>` for DEV).
 
 ## 2. Post-Processors & Contract Testing
 
@@ -23,7 +23,7 @@ description: >-
 ## 3. Seeding & Cleanup (No `pm.sendRequest`)
 
 - **Never** use `pm.sendRequest` in `preProcessors` to seed data.
-- **Plaintext / SQL-seedable data** (e.g. `JURISTIC` owners): use `preProcessors` `type: "database"` (`connectionId: 15875`) with `INSERT INTO ...`, and `postProcessors` `type: "database"` to hard-delete (`DELETE FROM ...`).
+- **Plaintext / SQL-seedable data** (e.g. `JURISTIC` owners): use `preProcessors` `type: "database"` (`connectionId: <connectionId>`) with `INSERT INTO ...`, and `postProcessors` `type: "database"` to hard-delete (`DELETE FROM ...`).
 - **Backend-encrypted / hashed data** (e.g. `INDIVIDUAL` `tax_id` requiring `AES-256-GCM` + `HMAC-SHA256`): use an explicit HTTP `[Prepare]` step (`POST /api/v1/owners`, `SYNC_MODE: MANUAL`) in the Test Scenario before the test step.
   - Cross-step variables in Test Scenarios **must** use `pm.variables.set(...)` / `pm.variables.get(...)` (local/temporary scenario-scoped variables — never `pm.environment.set(...)`, which piles up persistent environment variables).
   - Always give the user a complete, copy-pasteable recipe (Pre-request `commonScript` + `customScript`, JSON body, Post-response `pm.variables.set`, and FK-ordered SQL cleanup).
@@ -31,16 +31,9 @@ description: >-
 
 ## 4. Apidog CLI Workflow & Guardrails
 
-- **CLI-first**: Use `apidog` CLI (`--project 1418745`) paired with the `apidog-cli`, `apidog-test-case`, `apidog-test-scenario`, and `apidog-test-automation` skills. Always run `apidog cli-schema get <key>` and `apidog cli-schema validate <key> --file <path>` before `create`/`update` calls.
-- **`responseId` lookup**: Query endpoint details via `apidog endpoint get <endpointId> --project 1418745` to look up endpoint-specific `200`/`201`/`204` `responseId`s; bind shared component responses directly (`400`: `3641609`, `404`: `3642321`).
+- **Dynamic ID discovery (no hardcoded IDs)**: Resolve project, module, folder, test suite, environment (`Localhost` / `DEV`), DB connection, common script, category, and shared response IDs via `apidog` CLI using the `apidog-cli`, `apidog-test-case`, `apidog-test-scenario`, and `apidog-test-automation` skills. If multiple matching choices exist, ask the user before proceeding.
+- **Parallel authoring & local-first verification**: Author/update endpoint specs, shared schemas, test cases, and scenarios in parallel with backend tickets instead of waiting for DEV deployment. Run the `Regression Suite` against `Localhost` first (`apidog run --test-suite <suiteId> -e <localEnvId> -r cli`), then re-run against `DEV` (`-e <devEnvId>`) after backend merge/deploy (and any manual DEV SQL).
+- **CLI-first**: Use `apidog` CLI (`--project <projectId>`) paired with the `apidog-cli`, `apidog-test-case`, `apidog-test-scenario`, and `apidog-test-automation` skills. Always run `apidog cli-schema get <key>` and `apidog cli-schema validate <key> --file <path>` before `create`/`update` calls.
+- **`responseId` lookup**: Query endpoint details via `apidog endpoint get <endpointId> --project <projectId>` to look up endpoint-specific `200`/`201`/`204` `responseId`s and resolve shared component response IDs (e.g. `400`, `404`) via `apidog` CLI.
 - **Write permissions / AI branch**: If CLI writes to `main` are blocked, ask the user whether to enable External AI Edit Permissions in Apidog Settings or edit on an AI branch (`apidog branch`) and confirm before merging.
 - **Spec sync**: Never overwrite Apidog from `docs/openapi/vet-clinic-server.openapi.yaml` via `apidog import`. Update endpoint specs intentionally via `apidog endpoint`, or provide a full copy-pasteable replacement block when handing off doc edits.
-
-## 5. Project ID Reference
-
-- **Project / Module / Scenario Folder (`module_owner`)**: `projectId: 1418745`, `moduleId: 1530095`, `folderId: 1246900`
-- **Test Suite (`Regression Suite`)**: `suiteId: 7725`
-- **Environments / DB Connection**: `DEV: 7013004`, `Localhost: 7013005`, `connectionId: 15875`
-- **Common Script (`generateThaiIDCardNo`)**: `378210`
-- **Categories**: `Positive: 2030571`, `Negative: 2030572`, `Boundary: 2030573`
-- **Shared Response IDs**: `400 BadRequest: 3641609`, `404 NotFound: 3642321`
