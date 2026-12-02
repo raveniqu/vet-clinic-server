@@ -6,23 +6,32 @@ import { OwnerConsents } from "./owner-consents.vo"
 describe("OwnerConsents", () => {
 	describe("createInitial", () => {
 		describe("Happy cases", () => {
-			test("creates all five PDPA consent records when privacyPolicy is true", () => {
+			test("creates 2 PDPA consent records when privacyPolicy is true and appointment is true", () => {
 				const result = OwnerConsents.createInitial({
 					privacyPolicy: true,
-					marketing: true,
-					appointment: false,
-					media: true,
-					research: false,
+					appointment: true,
 				})
 
 				expect(result.isOk()).toBe(true)
 				if (result.isOk()) {
 					expect(result.value.toRecords()).toEqual([
 						{ type: "PRIVACY_POLICY", isGranted: true },
-						{ type: "MARKETING", isGranted: true },
+						{ type: "APPOINTMENT", isGranted: true },
+					])
+				}
+			})
+
+			test("creates 2 PDPA consent records when privacyPolicy is true and appointment is false", () => {
+				const result = OwnerConsents.createInitial({
+					privacyPolicy: true,
+					appointment: false,
+				})
+
+				expect(result.isOk()).toBe(true)
+				if (result.isOk()) {
+					expect(result.value.toRecords()).toEqual([
+						{ type: "PRIVACY_POLICY", isGranted: true },
 						{ type: "APPOINTMENT", isGranted: false },
-						{ type: "MEDIA", isGranted: true },
-						{ type: "RESEARCH", isGranted: false },
 					])
 				}
 			})
@@ -32,10 +41,7 @@ describe("OwnerConsents", () => {
 			test("rejects when privacyPolicy is false", () => {
 				const result = OwnerConsents.createInitial({
 					privacyPolicy: false,
-					marketing: true,
 					appointment: true,
-					media: false,
-					research: false,
 				})
 
 				expect(result.isErr()).toBe(true)
@@ -51,44 +57,61 @@ describe("OwnerConsents", () => {
 			test("returns empty array when all consent categories match existing state", () => {
 				const consents = OwnerConsents.createInitial({
 					privacyPolicy: true,
-					marketing: true,
 					appointment: false,
-					media: true,
-					research: false,
 				})
 				expect(consents.isOk()).toBe(true)
 				if (consents.isOk()) {
 					const diff = consents.value.diffFrom({
 						privacyPolicy: true,
-						marketing: true,
 						appointment: false,
-						media: true,
-						research: false,
 					})
 					expect(diff).toEqual([])
 				}
 			})
 
-			test("returns only categories whose boolean state changed", () => {
+			test("returns APPOINTMENT when appointment toggles from false to true", () => {
 				const consents = OwnerConsents.createInitial({
 					privacyPolicy: true,
-					marketing: false,
 					appointment: true,
-					media: true,
-					research: false,
+				})
+				expect(consents.isOk()).toBe(true)
+				if (consents.isOk()) {
+					const diff = consents.value.diffFrom({
+						privacyPolicy: true,
+						appointment: false,
+					})
+					expect(diff).toEqual([{ type: "APPOINTMENT", isGranted: true }])
+				}
+			})
+
+			test("returns APPOINTMENT when appointment toggles from true to false", () => {
+				const consents = OwnerConsents.createInitial({
+					privacyPolicy: true,
+					appointment: false,
+				})
+				expect(consents.isOk()).toBe(true)
+				if (consents.isOk()) {
+					const diff = consents.value.diffFrom({
+						privacyPolicy: true,
+						appointment: true,
+					})
+					expect(diff).toEqual([{ type: "APPOINTMENT", isGranted: false }])
+				}
+			})
+
+			test("includes PRIVACY_POLICY when existing snapshot had privacyPolicy false", () => {
+				const consents = OwnerConsents.createInitial({
+					privacyPolicy: true,
+					appointment: true,
 				})
 				expect(consents.isOk()).toBe(true)
 				if (consents.isOk()) {
 					const diff = consents.value.diffFrom({
 						privacyPolicy: false,
-						marketing: true,
 						appointment: false,
-						media: true,
-						research: false,
 					})
 					expect(diff).toEqual([
 						{ type: "PRIVACY_POLICY", isGranted: true },
-						{ type: "MARKETING", isGranted: false },
 						{ type: "APPOINTMENT", isGranted: true },
 					])
 				}

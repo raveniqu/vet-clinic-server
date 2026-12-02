@@ -34,10 +34,7 @@ function makeValidJuristicRequest(): RegisterJuristicOwnerRequest {
 		},
 		consents: {
 			privacyPolicy: true,
-			marketing: false,
 			appointment: false,
-			media: false,
-			research: false,
 		},
 	}
 }
@@ -68,10 +65,7 @@ function makeValidIndividualRequest(): RegisterIndividualOwnerRequest {
 		},
 		consents: {
 			privacyPolicy: true,
-			marketing: true,
 			appointment: false,
-			media: false,
-			research: false,
 		},
 	}
 }

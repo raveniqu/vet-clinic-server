@@ -95,10 +95,7 @@ function mapStoredAddresses(
 function mapStoredConsents(rows: readonly { readonly type: string; readonly is_granted: boolean }[]): Result<OwnerConsentState, UnexpectedError> {
 	const state = {
 		privacyPolicy: false,
-		marketing: false,
 		appointment: false,
-		media: false,
-		research: false,
 	}
 
 	for (const row of rows) {
@@ -106,17 +103,8 @@ function mapStoredConsents(rows: readonly { readonly type: string; readonly is_g
 			case "PRIVACY_POLICY":
 				state.privacyPolicy = row.is_granted
 				break
-			case "MARKETING":
-				state.marketing = row.is_granted
-				break
 			case "APPOINTMENT":
 				state.appointment = row.is_granted
-				break
-			case "MEDIA":
-				state.media = row.is_granted
-				break
-			case "RESEARCH":
-				state.research = row.is_granted
 				break
 			default:
 				return err(new UnexpectedError(`Unexpected owner_consents.type: ${row.type}`, row.type))

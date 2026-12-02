@@ -23,10 +23,7 @@ const CreateOwnerAddressesSchema = t.Object(
 const CreateOwnerConsentsSchema = t.Object(
 	{
 		privacy_policy: t.Boolean(),
-		marketing: t.Boolean(),
 		appointment: t.Boolean(),
-		media: t.Boolean(),
-		research: t.Boolean(),
 	},
 	{ additionalProperties: false }
 )
@@ -120,10 +117,7 @@ const OwnerProfileAddressesSchema = t.Object(
 const OwnerConsentsResponseSchema = t.Object(
 	{
 		privacy_policy: t.Boolean(),
-		marketing: t.Boolean(),
 		appointment: t.Boolean(),
-		media: t.Boolean(),
-		research: t.Boolean(),
 	},
 	{ additionalProperties: false }
 )

@@ -73,10 +73,7 @@ function makeIndividualRequest(overrides: Partial<RegisterIndividualOwnerRequest
 		},
 		consents: {
 			privacyPolicy: true,
-			marketing: true,
 			appointment: false,
-			media: false,
-			research: false,
 		},
 		...overrides,
 	}
@@ -105,10 +102,7 @@ function makeJuristicRequest(overrides: Partial<RegisterJuristicOwnerRequest>): 
 		},
 		consents: {
 			privacyPolicy: true,
-			marketing: false,
 			appointment: false,
-			media: false,
-			research: false,
 		},
 		...overrides,
 	}
@@ -191,10 +185,7 @@ describe("PgOwnerReadRepository (Postgres integration)", () => {
 					})
 					expect(owner.consents).toEqual({
 						privacyPolicy: true,
-						marketing: true,
 						appointment: false,
-						media: false,
-						research: false,
 					})
 					expect(owner.createdAt).toMatch(/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z$/)
 					expect(owner.updatedAt).toMatch(/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z$/)
@@ -239,10 +230,7 @@ describe("PgOwnerReadRepository (Postgres integration)", () => {
 					expect(owner.addresses).toEqual({ residential: null, billing: null })
 					expect(owner.consents).toEqual({
 						privacyPolicy: false,
-						marketing: false,
 						appointment: false,
-						media: false,
-						research: false,
 					})
 				}
 			})
@@ -283,7 +271,7 @@ describe("PgOwnerReadRepository (Postgres integration)", () => {
 					.execute()
 
 				// Append consent history strictly newer than NOW():
-				// - MARKETING: identical consented_at (t1) -> higher id (true) wins tie-break
+				// - PRIVACY_POLICY: identical consented_at (t1) -> higher id (true) wins tie-break
 				// - APPOINTMENT: t2 inserted before t1 with t2 > t1 -> newer consented_at (true) wins over higher id
 				const nowMs = Date.now()
 				const t1 = new Date(nowMs + 60_000).toISOString()
@@ -291,15 +279,12 @@ describe("PgOwnerReadRepository (Postgres integration)", () => {
 				await pg.db
 					.insertInto("owner_consents")
 					.values([
-						{ owner_id: ownerId, type: "MARKETING", is_granted: false, consented_at: t1 },
-						{ owner_id: ownerId, type: "MARKETING", is_granted: true, consented_at: t1 },
+						{ owner_id: ownerId, type: "PRIVACY_POLICY", is_granted: false, consented_at: t1 },
+						{ owner_id: ownerId, type: "PRIVACY_POLICY", is_granted: true, consented_at: t1 },
 						{ owner_id: ownerId, type: "APPOINTMENT", is_granted: true, consented_at: t2 },
 						{ owner_id: ownerId, type: "APPOINTMENT", is_granted: false, consented_at: t1 },
 					])
 					.execute()
-
-				// Remove RESEARCH rows to verify unrecorded category defaults to false
-				await pg.db.deleteFrom("owner_consents").where("owner_id", "=", String(ownerId)).where("type", "=", "RESEARCH").execute()
 
 				const repo = new PgOwnerReadRepository(roDb)
 				const result = await repo.findActiveById(makeCtx(), ownerId)
@@ -316,10 +301,19 @@ describe("PgOwnerReadRepository (Postgres integration)", () => {
 					expect(owner.addresses.billing).toBeNull()
 					expect(owner.consents).toEqual({
 						privacyPolicy: true,
-						marketing: true,
 						appointment: true,
-						media: false,
-						research: false,
+					})
+				}
+
+				// Remove APPOINTMENT rows to verify unrecorded category defaults to false
+				await pg.db.deleteFrom("owner_consents").where("owner_id", "=", String(ownerId)).where("type", "=", "APPOINTMENT").execute()
+				const withoutAppointment = await repo.findActiveById(makeCtx(), ownerId)
+				expect(withoutAppointment.isOk()).toBe(true)
+				const ownerWithoutAppointment = withoutAppointment._unsafeUnwrap()
+				if (ownerWithoutAppointment !== null) {
+					expect(ownerWithoutAppointment.consents).toEqual({
+						privacyPolicy: true,
+						appointment: false,
 					})
 				}
 			})
@@ -376,6 +370,35 @@ describe("PgOwnerReadRepository (Postgres integration)", () => {
 					}
 				} finally {
 					await closedDb.destroy()
+				}
+			})
+
+			test("returns UnexpectedError when an unrecognized owner_consents.type exists in Postgres", async () => {
+				const register = createRegisterService("2026-11-28T10:00:00.000Z")
+				const created = await register.execute(makeCtx(), makeJuristicRequest({}))
+				const ownerId = created._unsafeUnwrap().id
+
+				await sql`ALTER TABLE owner_consents DROP CONSTRAINT chk_owner_consents_type`.execute(pg.db)
+				try {
+					await pg.db
+						.insertInto("owner_consents")
+						.values({
+							owner_id: ownerId,
+							type: "MARKETING",
+							is_granted: true,
+						})
+						.execute()
+
+					const repo = new PgOwnerReadRepository(roDb)
+					const result = await repo.findActiveById(makeCtx(), ownerId)
+
+					expect(result.isErr()).toBe(true)
+					if (result.isErr()) {
+						expect(result.error).toBeInstanceOf(UnexpectedError)
+					}
+				} finally {
+					await pg.db.deleteFrom("owner_consents").where("type", "=", "MARKETING").execute()
+					await sql`ALTER TABLE owner_consents ADD CONSTRAINT chk_owner_consents_type CHECK (type IN ('PRIVACY_POLICY', 'APPOINTMENT'))`.execute(pg.db)
 				}
 			})
 		})

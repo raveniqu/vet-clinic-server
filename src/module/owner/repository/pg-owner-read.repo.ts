@@ -97,10 +97,7 @@ type ConsentRow = {
 
 const DEFAULT_CONSENTS: OwnerProfileConsentsRecord = {
 	privacyPolicy: false,
-	marketing: false,
 	appointment: false,
-	media: false,
-	research: false,
 }
 
 const SORT_DIRECTION_MAP = {
@@ -205,27 +202,15 @@ function mapDefaultAddressRow(row: {
 
 function mapConsents(rows: readonly ConsentRow[]): Result<OwnerProfileConsentsRecord, UnexpectedError> {
 	let privacyPolicy = false
-	let marketing = false
 	let appointment = false
-	let media = false
-	let research = false
 
 	for (const row of rows) {
 		switch (row.type) {
 			case "PRIVACY_POLICY":
 				privacyPolicy = row.is_granted
 				break
-			case "MARKETING":
-				marketing = row.is_granted
-				break
 			case "APPOINTMENT":
 				appointment = row.is_granted
-				break
-			case "MEDIA":
-				media = row.is_granted
-				break
-			case "RESEARCH":
-				research = row.is_granted
 				break
 			default:
 				return err(new UnexpectedError(`Unexpected owner_consents.type: ${row.type}`, row.type))
@@ -234,10 +219,7 @@ function mapConsents(rows: readonly ConsentRow[]): Result<OwnerProfileConsentsRe
 
 	return ok({
 		privacyPolicy: privacyPolicy,
-		marketing: marketing,
 		appointment: appointment,
-		media: media,
-		research: research,
 	})
 }
 
