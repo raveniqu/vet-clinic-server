@@ -25,8 +25,8 @@ description: >-
 - **Never** use `pm.sendRequest` in `preProcessors` to seed data.
 - **Plaintext / SQL-seedable data** (e.g. `JURISTIC` owners): use `preProcessors` `type: "database"` (`connectionId: 15875`) with `INSERT INTO ...`, and `postProcessors` `type: "database"` to hard-delete (`DELETE FROM ...`).
 - **Backend-encrypted / hashed data** (e.g. `INDIVIDUAL` `tax_id` requiring `AES-256-GCM` + `HMAC-SHA256`): use an explicit HTTP `[Prepare]` step (`POST /api/v1/owners`, `SYNC_MODE: MANUAL`) in the Test Scenario before the test step.
-  - Cross-step variables in Test Scenarios **must** use `pm.environment.set(...)` (not `pm.variables.set(...)`, which is single-step scoped).
-  - Always give the user a complete, copy-pasteable recipe (Pre-request `commonScript` + `customScript`, JSON body, Post-response `pm.environment.set`, and FK-ordered SQL cleanup).
+  - Cross-step variables in Test Scenarios **must** use `pm.variables.set(...)` / `pm.variables.get(...)` (local/temporary scenario-scoped variables — never `pm.environment.set(...)`, which piles up persistent environment variables).
+  - Always give the user a complete, copy-pasteable recipe (Pre-request `commonScript` + `customScript`, JSON body, Post-response `pm.variables.set`, and FK-ordered SQL cleanup).
 - **FK delete order**: `owner_consents.owner_id` uses `ON DELETE RESTRICT`, so always `DELETE FROM owner_consents` before `DELETE FROM owners`.
 
 ## 4. Apidog CLI Workflow & Guardrails
