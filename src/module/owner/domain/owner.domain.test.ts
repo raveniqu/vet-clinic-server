@@ -49,10 +49,7 @@ function makeValidJuristicInput() {
 		},
 		consents: {
 			privacyPolicy: true,
-			marketing: false,
 			appointment: false,
-			media: false,
-			research: false,
 		},
 	}
 }
@@ -83,10 +80,7 @@ function makeValidIndividualInput() {
 		},
 		consents: {
 			privacyPolicy: true,
-			marketing: true,
 			appointment: false,
-			media: false,
-			research: false,
 		},
 	}
 }
@@ -117,7 +111,10 @@ describe("Owner", () => {
 					expect(owner.lineId).toBe("c.line")
 					expect(owner.acquisitionChannel).toBe("REFERRAL")
 					expect(owner.addresses.residential.isDefault).toBe(true)
-					expect(owner.consents.toRecords()).toHaveLength(5)
+					expect(owner.consents.toRecords()).toEqual([
+						{ type: "PRIVACY_POLICY", isGranted: true },
+						{ type: "APPOINTMENT", isGranted: false },
+					])
 				}
 				expect(calls.encrypt).toEqual([])
 				expect(calls.hash).toEqual([])
@@ -371,7 +368,7 @@ describe("Owner", () => {
 				const revokedPrivacy = Owner.validateUpdate(
 					{
 						...makeValidJuristicInput(),
-						consents: { privacyPolicy: false, marketing: false, appointment: false, media: false, research: false },
+						consents: { privacyPolicy: false, appointment: false },
 					},
 					TODAY_BANGKOK_ISO
 				)
@@ -414,10 +411,7 @@ describe("Owner", () => {
 				},
 				consents: {
 					privacyPolicy: true,
-					marketing: true,
 					appointment: false,
-					media: false,
-					research: false,
 				},
 			}
 		}
@@ -452,10 +446,7 @@ describe("Owner", () => {
 				},
 				consents: {
 					privacyPolicy: true,
-					marketing: false,
 					appointment: false,
-					media: false,
-					research: false,
 				},
 			}
 		}

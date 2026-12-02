@@ -36,10 +36,7 @@ function makeIndividualRecord(overrides?: Partial<IndividualOwnerProfileRecord>)
 		},
 		consents: {
 			privacyPolicy: true,
-			marketing: true,
 			appointment: false,
-			media: false,
-			research: false,
 		},
 		createdAt: "2025-11-20T12:10:25.000Z",
 		updatedAt: "2025-11-20T12:10:25.000Z",
@@ -76,10 +73,7 @@ function makeJuristicRecord(overrides?: Partial<JuristicOwnerProfileRecord>): Ju
 		},
 		consents: {
 			privacyPolicy: true,
-			marketing: false,
 			appointment: false,
-			media: false,
-			research: false,
 		},
 		createdAt: "2025-11-20T12:10:25.000Z",
 		updatedAt: "2025-11-20T12:10:25.000Z",

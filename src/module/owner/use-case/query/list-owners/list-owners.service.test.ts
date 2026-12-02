@@ -51,10 +51,7 @@ function makeIndividualItem(overrides?: Partial<IndividualOwnerListItemRecord>):
 		},
 		consents: {
 			privacyPolicy: true,
-			marketing: true,
 			appointment: false,
-			media: false,
-			research: false,
 		},
 		...overrides,
 	}
@@ -77,10 +74,7 @@ function makeJuristicItem(overrides?: Partial<JuristicOwnerListItemRecord>): Jur
 		address: null,
 		consents: {
 			privacyPolicy: true,
-			marketing: false,
 			appointment: false,
-			media: false,
-			research: false,
 		},
 		...overrides,
 	}

@@ -20,6 +20,6 @@ CREATE TABLE owner_consents (
 
     -- Named CHECK constraints for ENUM-like fields
     CONSTRAINT chk_owner_consents_type CHECK (
-        type IN ('PRIVACY_POLICY', 'MARKETING', 'APPOINTMENT', 'MEDIA', 'RESEARCH')
+        type IN ('PRIVACY_POLICY', 'APPOINTMENT')
     )
 );

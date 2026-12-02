@@ -14,7 +14,7 @@ import type { TaxIdCipher } from "./domain/tax-id-cipher"
 import { createOwnerRoutes } from "./routes"
 import { type DeleteOwnerRequest, DeleteOwnerService, type DeleteOwnerUseCase } from "./use-case/command/delete-owner/delete-owner.service"
 import { type RegisterOwnerRequest, type RegisterOwnerResult, RegisterOwnerService, type RegisterOwnerUseCase } from "./use-case/command/register-owner/register-owner.service"
-import type { UpdateOwnerRequest, UpdateOwnerUseCase } from "./use-case/command/update-owner/update-owner.service"
+import { type UpdateOwnerRequest, UpdateOwnerService, type UpdateOwnerUseCase } from "./use-case/command/update-owner/update-owner.service"
 import { type GetOwnerByIdRequest, type GetOwnerByIdResult, GetOwnerByIdService, type GetOwnerByIdUseCase } from "./use-case/query/get-owner-by-id/get-owner-by-id.service"
 import { type ListOwnersRequest, type ListOwnersResult, ListOwnersService, type ListOwnersUseCase } from "./use-case/query/list-owners/list-owners.service"
 import type { OwnerReadRepository } from "./use-case/query/owner-read.repo"
@@ -42,10 +42,7 @@ function makeValidJuristicPayload() {
 		},
 		consents: {
 			privacy_policy: true,
-			marketing: false,
 			appointment: false,
-			media: false,
-			research: false,
 		},
 	}
 }
@@ -76,10 +73,7 @@ function makeValidIndividualPayload() {
 		},
 		consents: {
 			privacy_policy: true,
-			marketing: true,
 			appointment: false,
-			media: false,
-			research: false,
 		},
 	}
 }
@@ -289,6 +283,21 @@ describe("POST /api/v1/owners", () => {
 			expect(await response.json()).toEqual({ id: 42 })
 		})
 
+		test("returns 201 Created for both INDIVIDUAL and JURISTIC with appointment true and false", async () => {
+			const { app } = createInMemoryServiceApp()
+
+			for (const base of [makeValidIndividualPayload(), makeValidJuristicPayload()]) {
+				for (const appointment of [true, false]) {
+					const response = await postOwners(app, {
+						...base,
+						consents: { privacy_policy: true, appointment: appointment },
+					})
+					expect(response.status).toBe(201)
+					expect(await response.json()).toEqual({ id: 42 })
+				}
+			}
+		})
+
 		test("accepts billing address with is_default: true and omitted/null optional fields", async () => {
 			const { app } = createInMemoryServiceApp()
 			const payload = makeValidJuristicPayload()
@@ -346,6 +355,14 @@ describe("POST /api/v1/owners", () => {
 				{ ...base, addresses: { ...base.addresses, extra: true } },
 				{ ...base, addresses: { ...base.addresses, residential: { ...base.addresses.residential, extra: true } } },
 				{ ...base, consents: { ...base.consents, extra: true } },
+				{ ...base, consents: { ...base.consents, marketing: true } },
+				{ ...base, consents: { ...base.consents, media: false } },
+				{ ...base, consents: { ...base.consents, research: false } },
+				{ ...base, consents: { appointment: true } },
+				{ ...base, consents: { privacy_policy: true } },
+				{ ...base, consents: { privacy_policy: "true", appointment: true } },
+				{ ...base, consents: { privacy_policy: true, appointment: 1 } },
+				{ ...base, consents: { privacy_policy: true, appointment: null } },
 			]) {
 				const response = await postOwners(app, badPayload)
 				expect(response.status).toBe(400)
@@ -570,10 +587,7 @@ describe("GET /api/v1/owners/:id", () => {
 			},
 			consents: {
 				privacyPolicy: true,
-				marketing: true,
 				appointment: false,
-				media: false,
-				research: false,
 			},
 			createdAt: "2025-11-20T12:10:25.000Z",
 			updatedAt: "2025-11-20T12:10:25.000Z",
@@ -609,10 +623,7 @@ describe("GET /api/v1/owners/:id", () => {
 			},
 			consents: {
 				privacyPolicy: true,
-				marketing: true,
 				appointment: false,
-				media: false,
-				research: false,
 			},
 			createdAt: "2025-11-20T12:10:25.000Z",
 			updatedAt: "2025-11-20T12:10:25.000Z",
@@ -672,10 +683,7 @@ describe("GET /api/v1/owners/:id", () => {
 				},
 				consents: {
 					privacy_policy: true,
-					marketing: true,
 					appointment: false,
-					media: false,
-					research: false,
 				},
 				created_at: "2025-11-20T12:10:25.000Z",
 				updated_at: "2025-11-20T12:10:25.000Z",
@@ -724,10 +732,7 @@ describe("GET /api/v1/owners/:id", () => {
 				},
 				consents: {
 					privacy_policy: true,
-					marketing: true,
 					appointment: false,
-					media: false,
-					research: false,
 				},
 				created_at: "2025-11-20T12:10:25.000Z",
 				updated_at: "2025-11-20T12:10:25.000Z",
@@ -903,10 +908,7 @@ describe("GET /api/v1/owners", () => {
 					},
 					consents: {
 						privacyPolicy: true,
-						marketing: true,
 						appointment: false,
-						media: false,
-						research: false,
 					},
 				},
 				{
@@ -925,10 +927,7 @@ describe("GET /api/v1/owners", () => {
 					address: null,
 					consents: {
 						privacyPolicy: true,
-						marketing: false,
 						appointment: false,
-						media: false,
-						research: false,
 					},
 				},
 			],
@@ -995,10 +994,7 @@ describe("GET /api/v1/owners", () => {
 						},
 						consents: {
 							privacy_policy: true,
-							marketing: true,
 							appointment: false,
-							media: false,
-							research: false,
 						},
 					},
 					{
@@ -1017,10 +1013,7 @@ describe("GET /api/v1/owners", () => {
 						address: null,
 						consents: {
 							privacy_policy: true,
-							marketing: false,
 							appointment: false,
-							media: false,
-							research: false,
 						},
 					},
 				],
@@ -1468,6 +1461,21 @@ describe("PUT /api/v1/owners/:id", () => {
 			const badTaxId = await putOwner(app, "1", { ...makeValidIndividualPayload(), tax_id: "123" })
 			expect(badTaxId.status).toBe(400)
 
+			const base = makeValidIndividualPayload()
+			for (const badConsents of [
+				{ ...base.consents, marketing: true },
+				{ ...base.consents, media: false },
+				{ ...base.consents, research: false },
+				{ appointment: true },
+				{ privacy_policy: true },
+				{ privacy_policy: "true", appointment: true },
+				{ privacy_policy: true, appointment: 1 },
+				{ privacy_policy: true, appointment: null },
+			]) {
+				const badConsentRes = await putOwner(app, "1", { ...base, consents: badConsents })
+				expect(badConsentRes.status).toBe(400)
+			}
+
 			expect(calls).toBe(0)
 		})
 
@@ -1498,6 +1506,38 @@ describe("PUT /api/v1/owners/:id", () => {
 			const res409 = await putOwner(app409, "1", makeValidIndividualPayload())
 			expect(res409.status).toBe(409)
 			expect(await res409.json()).toEqual({ error_message: "An active owner with this phone_no already exists." })
+		})
+
+		test("returns 422 Unprocessable Content via real UpdateOwnerService when consents.privacy_policy is false", async () => {
+			let uowRuns = 0
+			const uow: UnitOfWork<OwnerUnitOfWorkRepos> = {
+				async run<T, E>(work: (repos: OwnerUnitOfWorkRepos) => Promise<Result<T, E>>) {
+					uowRuns += 1
+					return work({
+						sequences: { nextNumber: async () => ok(1) },
+						owners: {
+							create: async () => ok(1),
+							softDeleteActive: async () => ok(true),
+							findActiveForUpdate: async () => ok(null),
+							applyUpdate: async () => ok(undefined),
+						},
+					})
+				},
+			}
+			const fakeCipher: TaxIdCipher = {
+				encrypt: (plainTaxId: string) => ok(`v1:enc:${plainTaxId}`),
+				decrypt: (encryptedTaxId: string) => ok(encryptedTaxId.replace(/^v1:enc:/, "")),
+				hash: (plainTaxId: string) => ok(`hash:${plainTaxId}`.padEnd(64, "0")),
+			}
+			const service = new UpdateOwnerService(uow, { now: () => new Date("2026-11-28T10:00:00.000Z") }, fakeCipher)
+			const app = createUpdateOwnerFakeApp(service)
+			const base = makeValidIndividualPayload()
+
+			const res = await putOwner(app, "1", { ...base, consents: { privacy_policy: false, appointment: true } })
+
+			expect(res.status).toBe(422)
+			expect(await res.json()).toEqual({ error_message: "Privacy policy consent must be granted." })
+			expect(uowRuns).toBe(0)
 		})
 	})
 

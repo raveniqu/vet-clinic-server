@@ -42,10 +42,7 @@ function makeIndividualSnapshot(): OwnerDbSnapshot {
 		},
 		consents: {
 			privacyPolicy: true,
-			marketing: true,
 			appointment: false,
-			media: false,
-			research: false,
 		},
 	}
 }
@@ -77,10 +74,7 @@ function makeUpdateRequest(overrides?: Partial<UpdateOwnerRequest>): UpdateOwner
 		},
 		consents: {
 			privacyPolicy: true,
-			marketing: true,
 			appointment: false,
-			media: false,
-			research: false,
 		},
 		...overrides,
 	} as UpdateOwnerRequest
@@ -223,6 +217,17 @@ describe("UpdateOwnerService", () => {
 			test("fails fast with DomainValidationError before opening UoW on invalid payload", async () => {
 				const { service, state } = createFakeDeps()
 				const result = await service.execute({ signal: new AbortController().signal }, makeUpdateRequest({ dateOfBirth: "2026-11-29" }))
+
+				expect(result.isErr()).toBe(true)
+				if (result.isErr()) {
+					expect(result.error).toBeInstanceOf(DomainValidationError)
+				}
+				expect(state.uowRuns).toBe(0)
+			})
+
+			test("fails fast with DomainValidationError before opening UoW when privacyPolicy is false", async () => {
+				const { service, state } = createFakeDeps()
+				const result = await service.execute({ signal: new AbortController().signal }, makeUpdateRequest({ consents: { privacyPolicy: false, appointment: true } }))
 
 				expect(result.isErr()).toBe(true)
 				if (result.isErr()) {

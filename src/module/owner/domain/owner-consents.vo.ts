@@ -2,14 +2,11 @@ import { type Result, err, ok } from "neverthrow"
 
 import { DomainValidationError } from "src/core/errors"
 
-export type OwnerConsentType = "PRIVACY_POLICY" | "MARKETING" | "APPOINTMENT" | "MEDIA" | "RESEARCH"
+export type OwnerConsentType = "PRIVACY_POLICY" | "APPOINTMENT"
 
 export type InitialOwnerConsentsInput = {
 	readonly privacyPolicy: boolean
-	readonly marketing: boolean
 	readonly appointment: boolean
-	readonly media: boolean
-	readonly research: boolean
 }
 
 export type OwnerConsentState = InitialOwnerConsentsInput
@@ -21,10 +18,7 @@ export type OwnerConsentRecord = {
 
 const CONSENT_TYPE_TO_KEY: Record<OwnerConsentType, keyof OwnerConsentState> = {
 	PRIVACY_POLICY: "privacyPolicy",
-	MARKETING: "marketing",
 	APPOINTMENT: "appointment",
-	MEDIA: "media",
-	RESEARCH: "research",
 }
 
 export class OwnerConsents {
@@ -42,10 +36,7 @@ export class OwnerConsents {
 		return ok(
 			new OwnerConsents([
 				{ type: "PRIVACY_POLICY", isGranted: true },
-				{ type: "MARKETING", isGranted: input.marketing },
 				{ type: "APPOINTMENT", isGranted: input.appointment },
-				{ type: "MEDIA", isGranted: input.media },
-				{ type: "RESEARCH", isGranted: input.research },
 			])
 		)
 	}

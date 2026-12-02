@@ -66,10 +66,7 @@ function makeIndividualRegisterRequest(overrides?: Partial<RegisterIndividualOwn
 		},
 		consents: {
 			privacyPolicy: true,
-			marketing: true,
 			appointment: false,
-			media: false,
-			research: false,
 		},
 		...overrides,
 	}
@@ -98,10 +95,7 @@ function makeJuristicRegisterRequest(overrides?: Partial<RegisterJuristicOwnerRe
 		},
 		consents: {
 			privacyPolicy: true,
-			marketing: false,
 			appointment: false,
-			media: false,
-			research: false,
 		},
 		...overrides,
 	}
@@ -474,7 +468,7 @@ describe("PgOwnerRepository update & UpdateOwnerService (Postgres integration)",
 
 				const baseOwner = await pg.db.selectFrom("owners").select("updated_at").where("id", "=", String(ownerId)).executeTakeFirstOrThrow()
 				const baseConsents = await pg.db.selectFrom("owner_consents").selectAll().where("owner_id", "=", String(ownerId)).execute()
-				expect(baseConsents).toHaveLength(5)
+				expect(baseConsents).toHaveLength(2)
 
 				await Bun.sleep(15)
 				const noopRes = await services.update.execute(ctx, {
@@ -486,7 +480,7 @@ describe("PgOwnerRepository update & UpdateOwnerService (Postgres integration)",
 				const afterNoopOwner = await pg.db.selectFrom("owners").select("updated_at").where("id", "=", String(ownerId)).executeTakeFirstOrThrow()
 				const afterNoopConsents = await pg.db.selectFrom("owner_consents").selectAll().where("owner_id", "=", String(ownerId)).execute()
 				expect(afterNoopOwner.updated_at.getTime()).toBe(baseOwner.updated_at.getTime())
-				expect(afterNoopConsents).toHaveLength(5)
+				expect(afterNoopConsents).toHaveLength(2)
 
 				await Bun.sleep(15)
 				const consentOnlyChange = await services.update.execute(ctx, {
@@ -494,10 +488,7 @@ describe("PgOwnerRepository update & UpdateOwnerService (Postgres integration)",
 					ownerId: ownerId,
 					consents: {
 						privacyPolicy: true,
-						marketing: true,
-						appointment: false,
-						media: true,
-						research: false,
+						appointment: true,
 					},
 				})
 				expect(consentOnlyChange.isOk()).toBe(true)
@@ -505,11 +496,8 @@ describe("PgOwnerRepository update & UpdateOwnerService (Postgres integration)",
 				const afterConsentOwner = await pg.db.selectFrom("owners").select("updated_at").where("id", "=", String(ownerId)).executeTakeFirstOrThrow()
 				const afterConsentRows = await pg.db.selectFrom("owner_consents").selectAll().where("owner_id", "=", String(ownerId)).orderBy("id", "asc").execute()
 				expect(afterConsentOwner.updated_at.getTime()).toBeGreaterThan(baseOwner.updated_at.getTime())
-				expect(afterConsentRows).toHaveLength(7)
-				expect(afterConsentRows.slice(5).map((r) => ({ type: r.type, isGranted: r.is_granted }))).toEqual([
-					{ type: "MARKETING", isGranted: true },
-					{ type: "MEDIA", isGranted: true },
-				])
+				expect(afterConsentRows).toHaveLength(3)
+				expect(afterConsentRows.slice(2).map((r) => ({ type: r.type, isGranted: r.is_granted }))).toEqual([{ type: "APPOINTMENT", isGranted: true }])
 			})
 		})
 
@@ -650,10 +638,7 @@ describe("PgOwnerRepository update & UpdateOwnerService (Postgres integration)",
 						},
 						consents: {
 							privacyPolicy: true,
-							marketing: true,
-							appointment: false,
-							media: false,
-							research: false,
+							appointment: true,
 						},
 					}),
 					services.update.execute(ctx, {
@@ -673,24 +658,21 @@ describe("PgOwnerRepository update & UpdateOwnerService (Postgres integration)",
 						},
 						consents: {
 							privacyPolicy: true,
-							marketing: true,
-							appointment: false,
-							media: false,
-							research: false,
+							appointment: true,
 						},
 					}),
 				])
 				expect(putA.isOk()).toBe(true)
 				expect(putB.isOk()).toBe(true)
 
-				const marketingRows = await pg.db
+				const appointmentRows = await pg.db
 					.selectFrom("owner_consents")
 					.select(["id", "is_granted"])
 					.where("owner_id", "=", String(ownerId))
-					.where("type", "=", "MARKETING")
+					.where("type", "=", "APPOINTMENT")
 					.execute()
-				expect(marketingRows).toHaveLength(2)
-				expect(marketingRows.filter((row) => row.is_granted)).toHaveLength(1)
+				expect(appointmentRows).toHaveLength(2)
+				expect(appointmentRows.filter((row) => row.is_granted)).toHaveLength(1)
 
 				const failingUow = new KyselyUnitOfWork<OwnerUnitOfWorkRepos>(pg.db, (tx) => {
 					const repo = new PgOwnerRepository(tx)
@@ -723,6 +705,43 @@ describe("PgOwnerRepository update & UpdateOwnerService (Postgres integration)",
 				expect(del.isOk()).toBe(true)
 				if (putC.isErr()) {
 					expect(putC.error).toBeInstanceOf(NotFoundError)
+				}
+			})
+
+			test("findActiveForUpdate returns UnexpectedError when an unrecognized owner_consents.type exists in Postgres", async () => {
+				const services = createServices("2026-11-28T10:00:00.000Z")
+				const ctx = makeCtx()
+				const reg = await services.register.execute(ctx, makeJuristicRegisterRequest())
+				expect(reg.isOk()).toBe(true)
+				if (reg.isErr()) {
+					return
+				}
+				const ownerId = reg.value.id
+
+				await sql`ALTER TABLE owner_consents DROP CONSTRAINT chk_owner_consents_type`.execute(pg.db)
+				try {
+					await pg.db
+						.insertInto("owner_consents")
+						.values({
+							owner_id: ownerId,
+							type: "MARKETING",
+							is_granted: true,
+						})
+						.execute()
+
+					const uow = new KyselyUnitOfWork<OwnerUnitOfWorkRepos>(pg.db, (tx) => ({
+						owners: new PgOwnerRepository(tx),
+						sequences: new PgRunningNumberSequenceRepository(tx),
+					}))
+					const res = await uow.run((repos) => repos.owners.findActiveForUpdate(ctx, ownerId))
+
+					expect(res.isErr()).toBe(true)
+					if (res.isErr()) {
+						expect(res.error).toBeInstanceOf(UnexpectedError)
+					}
+				} finally {
+					await pg.db.deleteFrom("owner_consents").where("type", "=", "MARKETING").execute()
+					await sql`ALTER TABLE owner_consents ADD CONSTRAINT chk_owner_consents_type CHECK (type IN ('PRIVACY_POLICY', 'APPOINTMENT'))`.execute(pg.db)
 				}
 			})
 		})

@@ -55,10 +55,7 @@ function makeJuristicRequest(overrides: Partial<RegisterJuristicOwnerRequest>): 
 		},
 		consents: {
 			privacyPolicy: true,
-			marketing: true,
 			appointment: false,
-			media: true,
-			research: false,
 		},
 		...overrides,
 	}
@@ -89,10 +86,7 @@ function makeIndividualRequest(overrides: Partial<RegisterIndividualOwnerRequest
 		},
 		consents: {
 			privacyPolicy: true,
-			marketing: true,
 			appointment: false,
-			media: false,
-			research: false,
 		},
 		...overrides,
 	}
@@ -118,7 +112,7 @@ beforeEach(async () => {
 
 describe("PgOwnerRepository & PgRunningNumberSequenceRepository (Postgres integration)", () => {
 	describe("Happy cases", () => {
-		test("commits JURISTIC owner, default residential address, and 5 PDPA consents with shared timestamp", async () => {
+		test("commits JURISTIC owner, default residential address, and 2 PDPA consents with shared timestamp", async () => {
 			const service = createService("2026-11-28T10:00:00.000Z")
 
 			const res = await service.execute(makeCtx(), makeJuristicRequest({}))
@@ -145,20 +139,17 @@ describe("PgOwnerRepository & PgRunningNumberSequenceRepository (Postgres integr
 				expect(addressRows[0]?.is_default).toBe(true)
 
 				const consentRows = await pg.db.selectFrom("owner_consents").selectAll().where("owner_id", "=", String(res.value.id)).orderBy("id", "asc").execute()
-				expect(consentRows).toHaveLength(5)
+				expect(consentRows).toHaveLength(2)
 				const timestamps = new Set(consentRows.map((c) => c.consented_at.getTime()))
 				expect(timestamps.size).toBe(1)
 				expect(consentRows.map((c) => [c.type, c.is_granted])).toEqual([
 					["PRIVACY_POLICY", true],
-					["MARKETING", true],
 					["APPOINTMENT", false],
-					["MEDIA", true],
-					["RESEARCH", false],
 				])
 			}
 		})
 
-		test("commits INDIVIDUAL owner with encrypted tax_id, HMAC-SHA256 tax_id_hash, personal fields, address, and 5 consents", async () => {
+		test("commits INDIVIDUAL owner with encrypted tax_id, HMAC-SHA256 tax_id_hash, personal fields, address, and 2 consents", async () => {
 			const service = createService("2026-11-28T10:00:00.000Z")
 
 			const res = await service.execute(makeCtx(), makeIndividualRequest({}))
@@ -193,8 +184,12 @@ describe("PgOwnerRepository & PgRunningNumberSequenceRepository (Postgres integr
 
 				const addressRows = await pg.db.selectFrom("owner_addresses").selectAll().where("owner_id", "=", String(res.value.id)).execute()
 				expect(addressRows).toHaveLength(1)
-				const consentRows = await pg.db.selectFrom("owner_consents").selectAll().where("owner_id", "=", String(res.value.id)).execute()
-				expect(consentRows).toHaveLength(5)
+				const consentRows = await pg.db.selectFrom("owner_consents").selectAll().where("owner_id", "=", String(res.value.id)).orderBy("id", "asc").execute()
+				expect(consentRows).toHaveLength(2)
+				expect(consentRows.map((c) => [c.type, c.is_granted])).toEqual([
+					["PRIVACY_POLICY", true],
+					["APPOINTMENT", false],
+				])
 			}
 		})
 
@@ -405,6 +400,32 @@ describe("PgOwnerRepository & PgRunningNumberSequenceRepository (Postgres integr
 			expect(res.isErr()).toBe(true)
 			const seqRows = await pg.db.selectFrom("running_number_sequences").selectAll().execute()
 			expect(seqRows).toHaveLength(0)
+		})
+
+		test("chk_owner_consents_type rejects deprecated consent types MARKETING, MEDIA, and RESEARCH", async () => {
+			const service = createService("2026-11-28T10:00:00.000Z")
+			const created = await service.execute(makeCtx(), makeJuristicRequest({}))
+			expect(created.isOk()).toBe(true)
+			if (created.isErr()) {
+				return
+			}
+
+			for (const deprecatedType of ["MARKETING", "MEDIA", "RESEARCH"]) {
+				let threw = false
+				try {
+					await pg.db
+						.insertInto("owner_consents")
+						.values({
+							owner_id: created.value.id,
+							type: deprecatedType,
+							is_granted: true,
+						})
+						.execute()
+				} catch {
+					threw = true
+				}
+				expect(threw).toBe(true)
+			}
 		})
 	})
 })

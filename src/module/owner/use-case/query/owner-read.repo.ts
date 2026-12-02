@@ -21,10 +21,7 @@ export type OwnerProfileAddressesRecord = {
 
 export type OwnerProfileConsentsRecord = {
 	readonly privacyPolicy: boolean
-	readonly marketing: boolean
 	readonly appointment: boolean
-	readonly media: boolean
-	readonly research: boolean
 }
 
 type OwnerProfileBaseRecord = {

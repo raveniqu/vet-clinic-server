@@ -139,10 +139,7 @@ function parseListOwnersQuery(query: ListOwnersQuery): Result<ListOwnersRequest,
 function toConsentsResponse(consents: OwnerProfileConsentsRecord) {
 	return {
 		privacy_policy: consents.privacyPolicy,
-		marketing: consents.marketing,
 		appointment: consents.appointment,
-		media: consents.media,
-		research: consents.research,
 	}
 }
 
@@ -288,10 +285,7 @@ function toRegisterOwnerRequest(body: RegisterOwnerBody): RegisterOwnerRequest {
 		},
 		consents: {
 			privacyPolicy: body.consents.privacy_policy,
-			marketing: body.consents.marketing,
 			appointment: body.consents.appointment,
-			media: body.consents.media,
-			research: body.consents.research,
 		},
 	}
 
