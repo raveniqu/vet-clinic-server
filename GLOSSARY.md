@@ -21,7 +21,7 @@ The 13-digit identifier of an **Owner** — a Thai National ID for `INDIVIDUAL` 
 _Avoid_: National ID, Citizen ID
 
 **PDPA Consent**:
-An immutable append-only opt-in or opt-out record for an **Owner** across five categories; `PRIVACY_POLICY` must remain granted from registration onward, and new records are appended only when a category's choice changes.
+An immutable append-only opt-in or opt-out record for an **Owner** across two categories (`PRIVACY_POLICY` and `APPOINTMENT`); `PRIVACY_POLICY` must remain granted from registration onward, and new records are appended only when a category's choice changes.
 _Avoid_: Consent Flag
 
 **Default Address**:
