@@ -16,10 +16,11 @@ name: CD
 # branch condition is load-bearing; do not remove it.
 #
 # The deploy job joins the tailnet via Tailscale Workload Identity Federation
-# (OIDC) as an ephemeral `tag:ci` node and reaches the Dokploy panel over
-# Tailscale (`--resolve <panel-host>:443:<vps-tailscale-ip>`), avoiding the
-# public Cloudflare edge. It triggers Dokploy asynchronously and ends when the
-# API returns 2xx (it does not wait for the container rollout).
+# (OIDC) as an ephemeral `tag:ci` node and reaches the Dokploy panel at
+# https://<vps>.tailffb0c3.ts.net, published by `tailscale serve` on the VPS
+# (see ADR-0005) — no public domain, no Cloudflare edge, no Traefik. It
+# triggers Dokploy asynchronously and ends when the API returns 2xx (it does
+# not wait for the container rollout).
 on:
     workflow_run:
         workflows: ["CI"]
@@ -104,8 +105,6 @@ jobs:
                   TAILSCALE_AUDIENCE: ${{ secrets.TAILSCALE_AUDIENCE }}
                   DOKPLOY_VPS_TAILSCALE_IP: ${{ secrets.DOKPLOY_VPS_TAILSCALE_IP }}
                   DOKPLOY_API_KEY: ${{ secrets.DOKPLOY_API_KEY }}
-                  DOKPLOY_BASIC_AUTH_USERNAME: ${{ secrets.DOKPLOY_BASIC_AUTH_USERNAME }}
-                  DOKPLOY_BASIC_AUTH_PASSWORD: ${{ secrets.DOKPLOY_BASIC_AUTH_PASSWORD }}
                   DOKPLOY_URL: ${{ vars.DOKPLOY_URL }}
                   DOKPLOY_APP_ID: ${{ vars.DOKPLOY_APP_ID }}
               run: |
@@ -116,8 +115,6 @@ jobs:
                     TAILSCALE_AUDIENCE \
                     DOKPLOY_VPS_TAILSCALE_IP \
                     DOKPLOY_API_KEY \
-                    DOKPLOY_BASIC_AUTH_USERNAME \
-                    DOKPLOY_BASIC_AUTH_PASSWORD \
                     DOKPLOY_URL \
                     DOKPLOY_APP_ID; do
                     if [ -z "${!name:-}" ]; then
@@ -146,23 +143,18 @@ jobs:
             # CREDENTIAL SCOPE: a Dokploy API key is scoped to the whole panel
             # instance, not one application. Treat DOKPLOY_API_KEY as high-value.
             #
-            # WHY --resolve TO THE VPS TAILSCALE IP: resolving the panel
-            # hostname to the VPS's private Tailscale address (100.x.y.z) keeps
-            # the hostname — and therefore Traefik routing and TLS certificate
-            # verification — intact while routing strictly over Tailscale
-            # instead of the public Cloudflare edge (avoiding Bot Fight Mode and
-            # removing any need to expose or store the VPS public origin IP).
-            #
-            # BASIC AUTH LAYER: Traefik applies HTTP Basic auth middleware in
-            # front of the Dokploy panel, so the request sends BOTH
-            # `Authorization: Basic` (via curl `--user`, keeping the base64
-            # header out of shell/logs) AND `x-api-key` (consumed by Dokploy).
+            # WHY ts.net + --resolve: the panel is published on the tailnet by
+            # `tailscale serve` (ADR-0005). Access control is tailnet membership
+            # (the runner is an ephemeral `tag:ci` node ACL-limited to the VPS
+            # on tcp/443) plus the x-api-key; HTTP Basic Auth is gone because
+            # Traefik is no longer in the path. `--resolve` pins the ts.net
+            # hostname to the VPS Tailscale IP so the runner never depends on
+            # MagicDNS propagation, while curl still validates the ts.net
+            # certificate against the hostname.
             - name: Trigger Dokploy DEV deploy
               env:
                   DOKPLOY_VPS_TAILSCALE_IP: ${{ secrets.DOKPLOY_VPS_TAILSCALE_IP }}
                   DOKPLOY_API_KEY: ${{ secrets.DOKPLOY_API_KEY }}
-                  DOKPLOY_BASIC_AUTH_USERNAME: ${{ secrets.DOKPLOY_BASIC_AUTH_USERNAME }}
-                  DOKPLOY_BASIC_AUTH_PASSWORD: ${{ secrets.DOKPLOY_BASIC_AUTH_PASSWORD }}
                   DOKPLOY_URL: ${{ vars.DOKPLOY_URL }}
                   DOKPLOY_APP_ID: ${{ vars.DOKPLOY_APP_ID }}
               run: |
@@ -172,7 +164,6 @@ jobs:
                   http_code=$(curl -sS -o /tmp/dokploy-body -w '%{http_code}' \
                     --resolve "${host}:443:${DOKPLOY_VPS_TAILSCALE_IP}" \
                     --location --request POST "$url" \
-                    --user "$DOKPLOY_BASIC_AUTH_USERNAME:$DOKPLOY_BASIC_AUTH_PASSWORD" \
                     --header "x-api-key: $DOKPLOY_API_KEY" \
                     --header "Content-Type: application/json" \
                     --data-raw "{\"applicationId\":\"$DOKPLOY_APP_ID\"}")

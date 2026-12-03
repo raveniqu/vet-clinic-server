@@ -2,7 +2,7 @@
 
 End-to-end guide covering why each workflow step exists and how to configure and verify every prerequisite **before** and **through** GitHub Actions activation.
 
-Architectural rationale lives in [`docs/adr/0004-ci-cd-ghcr-and-tailscale-dokploy-deploy.md`](../../docs/adr/0004-ci-cd-ghcr-and-tailscale-dokploy-deploy.md).
+Architectural rationale lives in [`docs/adr/0004-ci-cd-ghcr-and-tailscale-dokploy-deploy.md`](../../docs/adr/0004-ci-cd-ghcr-and-tailscale-dokploy-deploy.md) and [`docs/adr/0005-dokploy-panel-via-tailscale-serve.md`](../../docs/adr/0005-dokploy-panel-via-tailscale-serve.md).
 
 ---
 
@@ -17,8 +17,8 @@ Push / Merge to main (or manual workflow_dispatch)
       CD (cd.yml)
         ├─► build-and-push ──► ghcr.io/raveniqu/vet-clinic-server:latest (private)
         ├─► deploy ──► Tailscale OIDC (ephemeral tag:ci node)
-        │                ──► curl --resolve <panel-host>:443:<vps-ts-ip>
-        │                ──► Traefik Basic Auth ──► Dokploy POST /api/application.deploy
+        │                ──► tailscale serve https://<vps>.tailffb0c3.ts.net
+        │                ──► Dokploy POST /api/application.deploy (x-api-key)
         │                ──► DEV app pulls :latest
         └─► cleanup ──► prune untagged & stale GHCR versions (keeps semver tags)
 
@@ -84,16 +84,15 @@ Push git tag vX.Y.Z
 │  perms: id-token: write                │  │  perms: packages: write         │
 │  queue: dokploy-dev-deploy (no cancel) │  │                                 │
 │                                        │  │  ghcr-cleanup-action v1.3.0     │
-│  1. Validate 6 secrets + 2 vars        │  │  - delete untagged manifests    │
+│  1. Validate 4 secrets + 2 vars        │  │  - delete untagged manifests    │
 │  2. Tailscale OIDC ─► ephemeral tag:ci │  │  - keep-n-tagged: 3             │
 │     + ping <VPS_TS_IP>                 │  │  - exclude ^v?\d+\.\d+\.\d+$    │
-│  3. curl --resolve <host>:443:<TS_IP>  │  │    (keeps prod release tags)    │
-│     --user (Traefik Basic Auth)        │  └─────────────────────────────────┘
-│     -H x-api-key (Dokploy API)         │
+│  3. curl --resolve <ts.net>:443:TS_IP  │  │    (keeps prod release tags)    │
+│     -H x-api-key (Dokploy API)         │  └─────────────────────────────────┘
 │     POST /api/application.deploy       │
 └───────────────────┬────────────────────┘
                     ▼
-  VPS tailscale0:443 ─► Traefik ─► Dokploy ─► pulls :latest ─► DEV container
+  VPS tailscale serve ─► <vps>.ts.net ─► Dokploy ─► pulls :latest ─► DEV
 ```
 
 ### `release.yml` — Production Immutable Image Publisher
@@ -196,29 +195,46 @@ Open **Tailscale Admin Console → Access controls** (`https://login.tailscale.c
 
 ---
 
-## Step 2 — Preflight Check from Your Machine (over Tailscale)
+## Step 2 — Publish the Panel on the Tailnet (`tailscale serve`) and Preflight
 
-Before wiring GitHub Actions, confirm from your Tailscale-connected machine that Traefik on the VPS accepts HTTPS on port `443` over Tailscale with valid TLS and Basic Auth:
+The Dokploy panel is reachable **only on the tailnet**, at `https://<my_vps>.tailffb0c3.ts.net`, published by `tailscale serve` on the VPS ([ADR-0005](../../docs/adr/0005-dokploy-panel-via-tailscale-serve.md)). No public domain, no Cloudflare edge, no Traefik — tailnet membership gates access, and the Dokploy `x-api-key` still gates the API.
+
+### 2.1 Verify the panel's local binding (on the VPS, over SSH)
 
 ```bash
-PANEL_HOST="dokploy.yourdomain.com"   # hostname part of DOKPLOY_URL, no https://
-VPS_TS_IP="100.x.y.z"                 # from Step 1.1
-
-curl -i \
-  --resolve "${PANEL_HOST}:443:${VPS_TS_IP}" \
-  --user "<BASIC_AUTH_USER>:<BASIC_AUTH_PASS>" \
-  "https://${PANEL_HOST}/api/trpc"
+ss -tlnp | grep ':3000'
+curl -sS -o /dev/null -w '%{http_code}\n' http://localhost:3000
 ```
+
+**Pass:** the panel answers locally with `200`/`30x`. ⚠️ If `ss` shows `0.0.0.0:3000` or `*:3000`, the plain-HTTP panel is already exposed on the VPS public IP — rebind it to loopback or firewall the port (e.g. `ufw deny 3000/tcp`); Cloudflare only fronts `:443`.
+
+### 2.2 Enable HTTPS certificates for the tailnet (once)
+
+In **Tailscale Admin → DNS → HTTPS Certificates**, enable certificate provisioning if not already on. `tailscale serve` needs this to provision the Let's Encrypt certificate for the `*.ts.net` name.
+
+### 2.3 Enable serve (on the VPS)
+
+```bash
+sudo tailscale serve --bg http://localhost:3000
+tailscale serve status
+```
+
+This publishes the panel at `https://<my_vps>.tailffb0c3.ts.net`; the certificate is provisioned and renewed automatically by Tailscale.
 
 ### Verify Step 2
 
+From your Tailscale-connected Mac:
+
+```bash
+curl -i https://<my_vps>.tailffb0c3.ts.net/api/trpc
+```
+
 - **Pass:**
-  - TLS handshake succeeds **without** `-k` / `--insecure` (confirms Traefik serves a publicly trusted certificate for `$PANEL_HOST` on `tailscale0:443`).
-  - Response is `HTTP/2 401` with `content-type: application/json`, body `{"message":"Unauthorized"}`, and **no** `www-authenticate: Basic` header — that `401` comes from Dokploy itself (because `x-api-key` was omitted), proving Tailscale, TLS, and Traefik Basic Auth all succeeded and Cloudflare was bypassed (no `cf-ray` header).
+  - TLS handshake succeeds **without** `-k` / `--insecure` (Tailscale-issued Let's Encrypt certificate for the `ts.net` name).
+  - Response is `HTTP/2 401` with `content-type: application/json`, body `{"message":"Unauthorized"}` — Dokploy's own auth (no `x-api-key` was sent), proving serve, TLS, and the tailnet path all work. There is **no** Basic Auth on this path (ADR-0005).
 - **Fail signals:**
-  - `401` with `www-authenticate: Basic` and plain-text `401 Unauthorized` → Traefik Basic Auth rejected the username/password.
-  - `403` with `cf-ray` header → request hit Cloudflare instead of the VPS Tailscale IP (check `--resolve` and `VPS_TS_IP`).
-  - Connection hangs/times out → check VPS firewall (e.g. `ufw status`) to ensure TCP `443` is allowed on `tailscale0`.
+  - Connection refused / timeout → `tailscale serve` is off (`tailscale serve status` on the VPS), or your machine is not on the tailnet.
+  - TLS certificate error → HTTPS Certificates not enabled (Step 2.2) or the certificate is still provisioning; re-check `tailscale serve status` after a minute.
 
 ---
 
@@ -315,9 +331,8 @@ Operational notes from the codebase:
 ### 4.4 Collect Dokploy values for GitHub Actions
 
 1. **Application ID (`DOKPLOY_APP_ID`):** Open the new app in Dokploy and copy its ID from the URL (`.../services/application/<DOKPLOY_APP_ID>`) or the **Advanced / Deployments** view.
-2. **Panel URL (`DOKPLOY_URL`):** Base URL of your Dokploy panel with no trailing slash (e.g. `https://dokploy.yourdomain.com`).
+2. **Panel URL (`DOKPLOY_URL`):** `https://<my_vps>.tailffb0c3.ts.net` — the `tailscale serve` URL from Step 2, no trailing slash.
 3. **API Key (`DOKPLOY_API_KEY`):** Reuse your existing key or create one in **Dokploy → Settings → Profile → API/CLI Keys**. Remember this key is instance-wide; treat it as high-value.
-4. **Traefik Basic Auth (`DOKPLOY_BASIC_AUTH_USERNAME` / `DOKPLOY_BASIC_AUTH_PASSWORD`):** The same credentials verified in Step 2.
 
 ### Verify Step 4
 
@@ -340,21 +355,21 @@ Open **GitHub → `raveniqu/vet-clinic-server` → Settings → Secrets and vari
 
 ### Repository Secrets (`Secrets` tab)
 
-| Name                          | Value                                                           | Used by             |
-|-------------------------------|-----------------------------------------------------------------|---------------------|
-| `TAILSCALE_OAUTH_CLIENT_ID`   | Tailscale OIDC Client ID from Step 1.3                          | `cd.yml` (`deploy`) |
-| `TAILSCALE_AUDIENCE`          | Tailscale OIDC Audience (`api.tailscale.com/...`) from Step 1.3 | `cd.yml` (`deploy`) |
-| `DOKPLOY_VPS_TAILSCALE_IP`    | VPS Tailscale IPv4 (`100.x.y.z`) from Step 1.1                  | `cd.yml` (`deploy`) |
-| `DOKPLOY_API_KEY`             | Dokploy instance API key from Step 4.4                          | `cd.yml` (`deploy`) |
-| `DOKPLOY_BASIC_AUTH_USERNAME` | Traefik Basic Auth username for Dokploy panel                   | `cd.yml` (`deploy`) |
-| `DOKPLOY_BASIC_AUTH_PASSWORD` | Traefik Basic Auth password for Dokploy panel                   | `cd.yml` (`deploy`) |
+| Name                        | Value                                                           | Used by             |
+|-----------------------------|-----------------------------------------------------------------|---------------------|
+| `TAILSCALE_OAUTH_CLIENT_ID` | Tailscale OIDC Client ID from Step 1.3                          | `cd.yml` (`deploy`) |
+| `TAILSCALE_AUDIENCE`        | Tailscale OIDC Audience (`api.tailscale.com/...`) from Step 1.3 | `cd.yml` (`deploy`) |
+| `DOKPLOY_VPS_TAILSCALE_IP`  | VPS Tailscale IPv4 (`100.x.y.z`) from Step 1.1                  | `cd.yml` (`deploy`) |
+| `DOKPLOY_API_KEY`           | Dokploy instance API key from Step 4.4                          | `cd.yml` (`deploy`) |
+
+> After the `ts.net` path is green, delete the retired `DOKPLOY_BASIC_AUTH_USERNAME` / `DOKPLOY_BASIC_AUTH_PASSWORD` secrets (ADR-0005).
 
 ### Repository Variables (`Variables` tab)
 
-| Name             | Value                                                 | Used by             |
-|------------------|-------------------------------------------------------|---------------------|
-| `DOKPLOY_URL`    | Panel base URL, e.g. `https://dokploy.yourdomain.com` | `cd.yml` (`deploy`) |
-| `DOKPLOY_APP_ID` | DEV Dokploy Application ID from Step 4.4              | `cd.yml` (`deploy`) |
+| Name             | Value                                                    | Used by             |
+|------------------|----------------------------------------------------------|---------------------|
+| `DOKPLOY_URL`    | `https://<my_vps>.tailffb0c3.ts.net` (from Step 2)        | `cd.yml` (`deploy`) |
+| `DOKPLOY_APP_ID` | DEV Dokploy Application ID from Step 4.4                 | `cd.yml` (`deploy`) |
 
 > Neither `ci.yml` nor `release.yml` requires any custom secrets or variables — `release.yml` uses the built-in `GITHUB_TOKEN`.
 
@@ -367,7 +382,7 @@ gh secret list
 gh variable list
 ```
 
-- **Pass:** `gh secret list` shows all **6** secret names (`TAILSCALE_OAUTH_CLIENT_ID`, `TAILSCALE_AUDIENCE`, `DOKPLOY_VPS_TAILSCALE_IP`, `DOKPLOY_API_KEY`, `DOKPLOY_BASIC_AUTH_USERNAME`, `DOKPLOY_BASIC_AUTH_PASSWORD`), and `gh variable list` shows `DOKPLOY_URL` (starts with `https://`, no trailing `/`) and `DOKPLOY_APP_ID` (exact match to Step 4.4).
+- **Pass:** `gh secret list` shows all **4** secret names (`TAILSCALE_OAUTH_CLIENT_ID`, `TAILSCALE_AUDIENCE`, `DOKPLOY_VPS_TAILSCALE_IP`, `DOKPLOY_API_KEY`), and `gh variable list` shows `DOKPLOY_URL` (the `ts.net` URL from Step 2, starts with `https://`, no trailing `/`) and `DOKPLOY_APP_ID` (exact match to Step 4.4).
 
 ---
 
@@ -449,7 +464,8 @@ git push origin v1.0.0
 | `Connect to Tailscale` fails with OIDC token exchange error            | Subject or Custom claim mismatch, or missing `auth_keys` scope           | Check **Tailscale Admin → Settings → Trust credentials** — Tailscale logs exact rejection reasons on the credential entry (not in the API response). Confirm Subject uses GitHub's immutable claim format `repo:raveniqu@357283407/vet-clinic-server@1472303417:ref:refs/heads/main`. |
 | `requested tags [tag:ci] are invalid or not permitted`                 | `tag:ci` missing from `tagOwners` or not selected on the OIDC credential | Add `"tag:ci": ["autogroup:admin"]` to `tagOwners` in ACLs and verify `tag:ci` is attached to the Trust credential.                                                                                                            |
 | `tailscale ping` times out in `Connect to Tailscale`                   | Tailscale ACL blocks `tag:ci` → VPS, or wrong `DOKPLOY_VPS_TAILSCALE_IP` | Verify the ACL rule allows `tag:ci` → `<VPS_TAILSCALE_IP>:443` and confirm the VPS is online in `tailscale status`.                                                                                                            |
-| `curl` returns `HTTP 401` with `www-authenticate: Basic`               | Wrong Traefik Basic Auth credentials                                     | Re-verify `DOKPLOY_BASIC_AUTH_USERNAME` / `DOKPLOY_BASIC_AUTH_PASSWORD` via Step 2 preflight.                                                                                                                                  |
+| `curl` to the `ts.net` URL times out / connection refused  | `tailscale serve` off, or ACL blocks `tag:ci` → VPS:443                | Run `tailscale serve status` on the VPS; verify the ACL rule (Step 1.2) — serve still listens on `tailscale0:443`.                                                                                                              |
+| TLS / certificate error reaching the `ts.net` URL         | Tailnet HTTPS Certificates not enabled, or cert still provisioning      | Enable in **Tailscale Admin → DNS → HTTPS Certificates** (Step 2.2), wait a minute, re-check `tailscale serve status`.                                                                                                             |
 | `curl` returns `HTTP 401` JSON `{"message":"Unauthorized"}`            | Invalid or revoked `DOKPLOY_API_KEY`                                     | Regenerate key in Dokploy → Settings → Profile → API/CLI Keys and update the GitHub secret.                                                                                                                                    |
 | `curl` returns `HTTP 404` or `400` from Dokploy                        | Wrong `DOKPLOY_APP_ID` or `DOKPLOY_URL`                                  | Verify `DOKPLOY_APP_ID` matches the application ID in Dokploy and `DOKPLOY_URL` has the panel origin only.                                                                                                                     |
 | Dokploy deploy fails with `unauthorized` / `denied` pulling GHCR image | Missing/expired `read:packages` PAT in Dokploy registry                  | Re-test the GHCR registry in Dokploy → Settings → Registry (Step 3) and confirm the app selects that registry.                                                                                                                 |
