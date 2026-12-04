@@ -13,7 +13,7 @@ An individual person (`INDIVIDUAL`) or juristic organization (`JURISTIC`) regist
 _Avoid_: Client, Customer
 
 **Owner Code**:
-The daily sequential business identifier (`OWN-YYYYMMDD-NNNN` in `Asia/Bangkok`) assigned to an **Owner**.
+The monthly sequential business identifier (`OWN-YYYYMM-{2_letters}NNNN` in `Asia/Bangkok`) assigned to an **Owner**, combining the registration year-month, two random uppercase English letters, and a zero-padded sequence number.
 _Avoid_: Code, Running Number
 
 **Tax ID**:

@@ -33,7 +33,7 @@ function createServices(nowIso: string) {
 	}))
 	const clock: Clock = { now: () => new Date(nowIso) }
 	return {
-		register: new RegisterOwnerService(uow, clock, cipher),
+		register: new RegisterOwnerService(uow, clock, cipher, { nextTwoLetters: () => "AB" }),
 		update: new UpdateOwnerService(uow, clock, cipher),
 		delete: new DeleteOwnerService(uow),
 		read: new PgOwnerReadRepository(pg.db),

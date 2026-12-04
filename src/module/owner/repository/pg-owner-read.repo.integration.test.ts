@@ -33,7 +33,7 @@ function createRegisterService(nowIso: string) {
 		sequences: new PgRunningNumberSequenceRepository(tx),
 	}))
 	const clock: Clock = { now: () => new Date(nowIso) }
-	return new RegisterOwnerService(uow, clock, cipher)
+	return new RegisterOwnerService(uow, clock, cipher, { nextTwoLetters: () => "AB" })
 }
 
 function makeCtx(): RequestContext {
@@ -154,7 +154,7 @@ describe("PgOwnerReadRepository (Postgres integration)", () => {
 				expect(owner).not.toBeNull()
 				if (owner !== null && owner.type === "INDIVIDUAL") {
 					expect(owner.id).toBe(ownerId)
-					expect(owner.ownerCode).toBe("OWN-20261128-0001")
+					expect(owner.ownerCode).toBe("OWN-202611-AB0001")
 					expect(owner.prefix).toBe("MR")
 					expect(owner.firstName).toBe("เอกนิติ")
 					expect(owner.lastName).toBe("เลี้ยงหมา")
@@ -222,6 +222,7 @@ describe("PgOwnerReadRepository (Postgres integration)", () => {
 				const owner = result._unsafeUnwrap()
 				expect(owner?.type).toBe("INDIVIDUAL")
 				if (owner !== null && owner.type === "INDIVIDUAL") {
+					expect(owner.ownerCode).toBe("OWN-20261128-0001")
 					expect(owner.lastName).toBeNull()
 					expect(owner.dateOfBirth).toBeNull()
 					expect(owner.gender).toBeNull()

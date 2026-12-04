@@ -207,7 +207,7 @@ function createInMemoryServiceApp() {
 		decrypt: (encryptedTaxId: string) => ok(encryptedTaxId.replace(/^v1:enc:/, "")),
 		hash: (plainTaxId: string) => ok(`hash:${plainTaxId}`.padEnd(64, "0")),
 	}
-	const service = new RegisterOwnerService(uow, { now: () => new Date("2026-11-28T10:00:00.000Z") }, fakeCipher)
+	const service = new RegisterOwnerService(uow, { now: () => new Date("2026-11-28T10:00:00.000Z") }, fakeCipher, { nextTwoLetters: () => "AB" })
 	return { app: createFakeApp(service), getUowRuns: () => uowRuns }
 }
 
@@ -553,7 +553,7 @@ describe("GET /api/v1/owners/:id", () => {
 	function makeIndividualResult(): GetOwnerByIdResult {
 		return {
 			id: 1,
-			ownerCode: "OWN-20261120-0001",
+			ownerCode: "OWN-202612-AB0001",
 			type: "INDIVIDUAL",
 			prefix: "MR",
 			firstName: "เอกนิติ",
@@ -649,7 +649,7 @@ describe("GET /api/v1/owners/:id", () => {
 			const json = (await response.json()) as Record<string, unknown>
 			expect(json).toEqual({
 				id: 1,
-				owner_code: "OWN-20261120-0001",
+				owner_code: "OWN-202612-AB0001",
 				type: "INDIVIDUAL",
 				prefix: "MR",
 				first_name: "เอกนิติ",
@@ -887,7 +887,7 @@ describe("GET /api/v1/owners", () => {
 			items: [
 				{
 					id: 1,
-					ownerCode: "OWN-20261120-0001",
+					ownerCode: "OWN-202612-AB0001",
 					type: "INDIVIDUAL",
 					prefix: "MR",
 					firstName: "เอกนิติ",
@@ -973,7 +973,7 @@ describe("GET /api/v1/owners", () => {
 				data: [
 					{
 						id: 1,
-						owner_code: "OWN-20261120-0001",
+						owner_code: "OWN-202612-AB0001",
 						type: "INDIVIDUAL",
 						prefix: "MR",
 						first_name: "เอกนิติ",
@@ -1452,7 +1452,7 @@ describe("PUT /api/v1/owners/:id", () => {
 			const malformed = await putOwner(app, "1", "{bad-json")
 			expect(malformed.status).toBe(400)
 
-			const withOwnerCode = await putOwner(app, "1", { ...makeValidIndividualPayload(), owner_code: "OWN-20260101-0001" })
+			const withOwnerCode = await putOwner(app, "1", { ...makeValidIndividualPayload(), owner_code: "OWN-202612-AB0001" })
 			expect(withOwnerCode.status).toBe(400)
 
 			const juristicWithLastName = await putOwner(app, "1", { ...makeValidJuristicPayload(), last_name: "extra" })

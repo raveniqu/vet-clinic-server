@@ -30,7 +30,7 @@ function makeRequest(overrides?: Partial<ListOwnersRequest>): ListOwnersRequest 
 function makeIndividualItem(overrides?: Partial<IndividualOwnerListItemRecord>): IndividualOwnerListItemRecord {
 	return {
 		id: 1,
-		ownerCode: "OWN-20261120-0001",
+		ownerCode: "OWN-202612-AB0001",
 		type: "INDIVIDUAL",
 		prefix: "MR",
 		firstName: "เอกนิติ",
