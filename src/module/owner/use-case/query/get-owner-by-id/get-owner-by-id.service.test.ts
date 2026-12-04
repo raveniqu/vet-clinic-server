@@ -10,7 +10,7 @@ import { GetOwnerByIdService } from "./get-owner-by-id.service"
 function makeIndividualRecord(overrides?: Partial<IndividualOwnerProfileRecord>): IndividualOwnerProfileRecord {
 	return {
 		id: 1,
-		ownerCode: "OWN-20261120-0001",
+		ownerCode: "OWN-202612-AB0001",
 		type: "INDIVIDUAL",
 		prefix: "MR",
 		firstName: "เอกนิติ",

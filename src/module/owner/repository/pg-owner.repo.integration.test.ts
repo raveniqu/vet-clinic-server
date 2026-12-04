@@ -25,12 +25,16 @@ const TEST_HMAC_KEY = new Uint8Array(32).fill(0x22)
 const cipher = new AesGcmTaxIdCipher({ encryptionKey: TEST_ENCRYPTION_KEY, hmacKey: TEST_HMAC_KEY })
 
 function createService(nowIso: string) {
+	return createServiceWithLetters(nowIso, "AB")
+}
+
+function createServiceWithLetters(nowIso: string, nextLetters: string) {
 	const uow = new KyselyUnitOfWork<OwnerUnitOfWorkRepos>(pg.db, (tx) => ({
 		owners: new PgOwnerRepository(tx),
 		sequences: new PgRunningNumberSequenceRepository(tx),
 	}))
 	const clock: Clock = { now: () => new Date(nowIso) }
-	return new RegisterOwnerService(uow, clock, cipher)
+	return new RegisterOwnerService(uow, clock, cipher, { nextTwoLetters: () => nextLetters })
 }
 
 function makeJuristicRequest(overrides: Partial<RegisterJuristicOwnerRequest>): RegisterJuristicOwnerRequest {
@@ -124,7 +128,7 @@ describe("PgOwnerRepository & PgRunningNumberSequenceRepository (Postgres integr
 
 				const ownerRows = await pg.db.selectFrom("owners").selectAll().where("id", "=", String(res.value.id)).execute()
 				expect(ownerRows).toHaveLength(1)
-				expect(ownerRows[0]?.code).toBe("OWN-20261128-0001")
+				expect(ownerRows[0]?.code).toBe("OWN-202611-AB0001")
 				expect(ownerRows[0]?.type).toBe("JURISTIC")
 				expect(ownerRows[0]?.tax_id).toBe("0215568005093")
 				expect(ownerRows[0]?.tax_id_hash).toBeNull()
@@ -157,7 +161,7 @@ describe("PgOwnerRepository & PgRunningNumberSequenceRepository (Postgres integr
 			expect(res.isOk()).toBe(true)
 			if (res.isOk()) {
 				const row = await pg.db.selectFrom("owners").selectAll().where("id", "=", String(res.value.id)).executeTakeFirstOrThrow()
-				expect(row.code).toBe("OWN-20261128-0001")
+				expect(row.code).toBe("OWN-202611-AB0001")
 				expect(row.type).toBe("INDIVIDUAL")
 				expect(row.prefix).toBe("MR")
 				expect(row.first_name).toBe("เอกนิติ")
@@ -253,7 +257,31 @@ describe("PgOwnerRepository & PgRunningNumberSequenceRepository (Postgres integr
 			}
 
 			const rows = await pg.db.selectFrom("owners").select(["code"]).orderBy("code", "asc").execute()
-			expect(rows.map((r) => r.code)).toEqual(["OWN-20261128-0001", "OWN-20261128-0002", "OWN-20261128-0003", "OWN-20261128-0004", "OWN-20261128-0005"])
+			expect(rows.map((r) => r.code)).toEqual(["OWN-202611-AB0001", "OWN-202611-AB0002", "OWN-202611-AB0003", "OWN-202611-AB0004", "OWN-202611-AB0005"])
+		})
+
+		test("accumulates monthly sequence across different days in the same month and resets on month rollover", async () => {
+			const day5Service = createServiceWithLetters("2026-11-05T10:00:00.000Z", "AA")
+			const day28Service = createServiceWithLetters("2026-11-28T10:00:00.000Z", "BB")
+			const decService = createServiceWithLetters("2026-12-01T10:00:00.000Z", "CC")
+
+			const r1 = await day5Service.execute(makeCtx(), makeJuristicRequest({ taxId: "0215568005091", phoneNo: "0890000001", email: "nov1@example.com", lineId: "nov1" }))
+			const r2 = await day28Service.execute(makeCtx(), makeJuristicRequest({ taxId: "0215568005092", phoneNo: "0890000002", email: "nov2@example.com", lineId: "nov2" }))
+			const r3 = await decService.execute(makeCtx(), makeJuristicRequest({ taxId: "0215568005093", phoneNo: "0890000003", email: "dec1@example.com", lineId: "dec1" }))
+
+			expect(r1.isOk()).toBe(true)
+			expect(r2.isOk()).toBe(true)
+			expect(r3.isOk()).toBe(true)
+
+			const ownerRows = await pg.db.selectFrom("owners").select(["code"]).orderBy("id", "asc").execute()
+			expect(ownerRows.map((r) => r.code)).toEqual(["OWN-202611-AA0001", "OWN-202611-BB0002", "OWN-202612-CC0001"])
+
+			const seqRows = await pg.db.selectFrom("running_number_sequences").select(["prefix", "sequence_date", "last_number"]).orderBy("sequence_date", "asc").execute()
+			expect(seqRows).toHaveLength(2)
+			expect(seqRows.map((r) => ({ prefix: r.prefix, date: r.sequence_date.toISOString().slice(0, 10), last: r.last_number }))).toEqual([
+				{ prefix: "OWN", date: "2026-11-01", last: "2" },
+				{ prefix: "OWN", date: "2026-12-01", last: "1" },
+			])
 		})
 
 		test("allows re-registration using tax_id, phone_no, email, and line_id of a soft-deleted owner (both JURISTIC and INDIVIDUAL)", async () => {
@@ -322,7 +350,7 @@ describe("PgOwnerRepository & PgRunningNumberSequenceRepository (Postgres integr
 			expect(nextValid.isOk()).toBe(true)
 			if (nextValid.isOk()) {
 				const row = await pg.db.selectFrom("owners").select(["code"]).where("id", "=", String(nextValid.value.id)).executeTakeFirst()
-				expect(row?.code).toBe("OWN-20261128-0002")
+				expect(row?.code).toBe("OWN-202611-AB0002")
 			}
 		})
 
@@ -377,7 +405,7 @@ describe("PgOwnerRepository & PgRunningNumberSequenceRepository (Postgres integr
 			expect(nextValid.isOk()).toBe(true)
 			if (nextValid.isOk()) {
 				const row = await pg.db.selectFrom("owners").select(["code"]).where("id", "=", String(nextValid.value.id)).executeTakeFirst()
-				expect(row?.code).toBe("OWN-20261128-0002")
+				expect(row?.code).toBe("OWN-202611-AB0002")
 			}
 		})
 	})
@@ -390,7 +418,7 @@ describe("PgOwnerRepository & PgRunningNumberSequenceRepository (Postgres integr
 			}))
 
 			const res = await uow.run(async (repos) => {
-				const seq = await repos.sequences.nextNumber(makeCtx(), "OWN", "2026-11-28")
+				const seq = await repos.sequences.nextNumber(makeCtx(), "OWN", "2026-11-01")
 				if (seq.isErr()) {
 					return err(seq.error)
 				}
@@ -398,6 +426,37 @@ describe("PgOwnerRepository & PgRunningNumberSequenceRepository (Postgres integr
 			})
 
 			expect(res.isErr()).toBe(true)
+			const seqRows = await pg.db.selectFrom("running_number_sequences").selectAll().execute()
+			expect(seqRows).toHaveLength(0)
+		})
+
+		test("maps uniq_owners_code_live 23505 violation to UnexpectedError and rolls back sequence", async () => {
+			await pg.db
+				.insertInto("owners")
+				.values({
+					code: "OWN-202611-AB0001",
+					type: "JURISTIC",
+					prefix: "COMMERCIAL",
+					first_name: "Preexisting Owner",
+					last_name: null,
+					tax_id: "0215568005090",
+					tax_id_hash: null,
+					date_of_birth: null,
+					gender: null,
+					phone_no: "0819999999",
+					email: null,
+					line_id: null,
+					acquisition_channel: "WALK_IN",
+				})
+				.execute()
+
+			const service = createService("2026-11-28T10:00:00.000Z")
+			const res = await service.execute(makeCtx(), makeJuristicRequest({}))
+
+			expect(res.isErr()).toBe(true)
+			if (res.isErr()) {
+				expect(res.error).toBeInstanceOf(UnexpectedError)
+			}
 			const seqRows = await pg.db.selectFrom("running_number_sequences").selectAll().execute()
 			expect(seqRows).toHaveLength(0)
 		})

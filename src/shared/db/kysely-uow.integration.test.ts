@@ -51,11 +51,11 @@ describe("KyselyUnitOfWork (Postgres integration)", () => {
 				const uow = createSequenceUow(pg.db)
 
 				const res = await uow.run<string, DomainError>(async (repos) => {
-					const inserted = await repos.insertSequence("OWN", "2026-11-28", 1)
+					const inserted = await repos.insertSequence("OWN", "2026-11-01", 1)
 					if (inserted.isErr()) {
 						return err(inserted.error)
 					}
-					return ok("OWN-20261128-0001")
+					return ok("OWN-202611-AB0001")
 				})
 
 				expect(res.isOk()).toBe(true)
@@ -71,7 +71,7 @@ describe("KyselyUnitOfWork (Postgres integration)", () => {
 				const uow = createSequenceUow(pg.db)
 
 				const res = await uow.run<void, DomainError>(async (repos) => {
-					const inserted = await repos.insertSequence("OWN", "2026-11-28", 1)
+					const inserted = await repos.insertSequence("OWN", "2026-11-01", 1)
 					if (inserted.isErr()) {
 						return err(inserted.error)
 					}
@@ -90,11 +90,11 @@ describe("KyselyUnitOfWork (Postgres integration)", () => {
 				const uow = createSequenceUow(pg.db)
 
 				const res = await uow.run<void, DomainError>(async (repos) => {
-					const first = await repos.insertSequence("OWN", "2026-11-28", 1)
+					const first = await repos.insertSequence("OWN", "2026-11-01", 1)
 					if (first.isErr()) {
 						return err(first.error)
 					}
-					const second = await repos.insertSequence("OWN", "2026-11-28", 2)
+					const second = await repos.insertSequence("OWN", "2026-11-01", 2)
 					if (second.isErr()) {
 						return err(second.error)
 					}

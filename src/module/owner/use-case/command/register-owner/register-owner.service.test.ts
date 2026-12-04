@@ -9,7 +9,8 @@ import type { UnitOfWork } from "src/core/unit-of-work"
 import type { Owner } from "src/module/owner/domain/owner.domain"
 import type { OwnerRepository, OwnerUnitOfWorkRepos, RunningNumberSequenceRepository } from "src/module/owner/domain/owner.repo"
 import type { TaxIdCipher } from "src/module/owner/domain/tax-id-cipher"
-import { type Clock, type RegisterIndividualOwnerRequest, type RegisterJuristicOwnerRequest, RegisterOwnerService } from "./register-owner.service"
+import { CryptoRandomLettersGenerator } from "src/module/owner/use-case/command/owner-command"
+import { type Clock, type RandomLettersGenerator, type RegisterIndividualOwnerRequest, type RegisterJuristicOwnerRequest, RegisterOwnerService } from "./register-owner.service"
 
 function makeValidJuristicRequest(): RegisterJuristicOwnerRequest {
 	return {
@@ -86,6 +87,7 @@ type FakeState = {
 
 function createFakeDeps(options: {
 	readonly nowIso: string
+	readonly nextLetters?: string
 	readonly nextSequence?: Result<number, UnexpectedError>
 	readonly createOwnerResult?: Result<number, ConflictError | UnexpectedError>
 	readonly cipherEncryptResult?: Result<string, UnexpectedError>
@@ -164,7 +166,11 @@ function createFakeDeps(options: {
 		},
 	}
 
-	return { service: new RegisterOwnerService(uow, clock, taxIdCipher), state: state }
+	const randomLetters: RandomLettersGenerator = {
+		nextTwoLetters: () => options.nextLetters ?? "AB",
+	}
+
+	return { service: new RegisterOwnerService(uow, clock, taxIdCipher, randomLetters), state: state }
 }
 
 describe("RegisterOwnerService", () => {
@@ -198,8 +204,8 @@ describe("RegisterOwnerService", () => {
 					expect(state.committed).toBe(1)
 					expect(state.rolledBack).toBe(0)
 					expect(state.sequencePrefix).toBe("OWN")
-					expect(state.sequenceDate).toBe("2026-11-29")
-					expect(state.createdOwnerCode).toBe("OWN-20261129-0001")
+					expect(state.sequenceDate).toBe("2026-11-01")
+					expect(state.createdOwnerCode).toBe("OWN-202611-AB0001")
 					expect(state.seenCtx).toEqual([ctx, ctx])
 					expect(state.encryptCalls).toBe(0)
 					expect(state.hashCalls).toBe(0)
@@ -260,6 +266,22 @@ describe("RegisterOwnerService", () => {
 				}
 			})
 
+			test("rolls over monthly sequence_date at Asia/Bangkok month boundary across UTC midnight", async () => {
+				// 2026-11-30T17:00:00Z is 2026-12-01T00:00:00+07:00 in Asia/Bangkok
+				const { service, state } = createFakeDeps({
+					nowIso: "2026-11-30T17:00:00.000Z",
+					nextLetters: "ZK",
+					nextSequence: ok(7),
+				})
+				const ctx: RequestContext = { signal: new AbortController().signal }
+
+				const result = await service.execute(ctx, makeValidJuristicRequest())
+
+				expect(result.isOk()).toBe(true)
+				expect(state.sequenceDate).toBe("2026-12-01")
+				expect(state.createdOwnerCode).toBe("OWN-202612-ZK0007")
+			})
+
 			test("formats sequence numbers >= 10000 without truncation", async () => {
 				const { service, state } = createFakeDeps({
 					nowIso: "2026-11-28T10:00:00.000Z",
@@ -270,7 +292,14 @@ describe("RegisterOwnerService", () => {
 				const result = await service.execute(ctx, makeValidJuristicRequest())
 
 				expect(result.isOk()).toBe(true)
-				expect(state.createdOwnerCode).toBe("OWN-20261128-10000")
+				expect(state.createdOwnerCode).toBe("OWN-202611-AB10000")
+			})
+
+			test("CryptoRandomLettersGenerator generates two uppercase A-Z letters", () => {
+				const generator = new CryptoRandomLettersGenerator()
+				for (let i = 0; i < 50; i += 1) {
+					expect(generator.nextTwoLetters()).toMatch(/^[A-Z]{2}$/)
+				}
 			})
 		})
 

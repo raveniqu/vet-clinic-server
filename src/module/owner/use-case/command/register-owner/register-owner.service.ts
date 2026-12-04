@@ -7,9 +7,15 @@ import type { UnitOfWork } from "src/core/unit-of-work"
 import { Owner } from "src/module/owner/domain/owner.domain"
 import type { OwnerUnitOfWorkRepos } from "src/module/owner/domain/owner.repo"
 import type { TaxIdCipher } from "src/module/owner/domain/tax-id-cipher"
-import { type Clock, type OwnerCommandIndividualPayload, type OwnerCommandJuristicPayload, toBangkokDateParts } from "src/module/owner/use-case/command/owner-command"
+import {
+	type Clock,
+	type OwnerCommandIndividualPayload,
+	type OwnerCommandJuristicPayload,
+	type RandomLettersGenerator,
+	toBangkokDateParts,
+} from "src/module/owner/use-case/command/owner-command"
 
-export type { Clock }
+export type { Clock, RandomLettersGenerator }
 
 export type RegisterIndividualOwnerRequest = OwnerCommandIndividualPayload
 
@@ -29,19 +35,21 @@ export interface RegisterOwnerUseCase {
 
 const logger = getLogger(["app", "owner"])
 
-function formatOwnerCode(compactDate: string, sequenceNumber: number): string {
-	return `OWN-${compactDate}-${String(sequenceNumber).padStart(4, "0")}`
+function formatOwnerCode(yearMonth: string, letters: string, sequenceNumber: number): string {
+	return `OWN-${yearMonth}-${letters}${String(sequenceNumber).padStart(4, "0")}`
 }
 
 export class RegisterOwnerService implements RegisterOwnerUseCase {
 	private readonly uow: UnitOfWork<OwnerUnitOfWorkRepos>
 	private readonly clock: Clock
 	private readonly taxIdCipher: TaxIdCipher
+	private readonly randomLetters: RandomLettersGenerator
 
-	constructor(uow: UnitOfWork<OwnerUnitOfWorkRepos>, clock: Clock, taxIdCipher: TaxIdCipher) {
+	constructor(uow: UnitOfWork<OwnerUnitOfWorkRepos>, clock: Clock, taxIdCipher: TaxIdCipher, randomLetters: RandomLettersGenerator) {
 		this.uow = uow
 		this.clock = clock
 		this.taxIdCipher = taxIdCipher
+		this.randomLetters = randomLetters
 	}
 
 	async execute(ctx: RequestContext, req: RegisterOwnerRequest): Promise<Result<RegisterOwnerResult, RegisterOwnerError>> {
@@ -59,12 +67,12 @@ export class RegisterOwnerService implements RegisterOwnerUseCase {
 		}
 
 		const txResult = await this.uow.run<RegisterOwnerResult, ConflictError | UnexpectedError>(async (repos) => {
-			const seqResult = await repos.sequences.nextNumber(ctx, "OWN", dateParts.isoDate)
+			const seqResult = await repos.sequences.nextNumber(ctx, "OWN", dateParts.monthStartIso)
 			if (seqResult.isErr()) {
 				return err(seqResult.error)
 			}
 
-			const ownerCode = formatOwnerCode(dateParts.compactDate, seqResult.value)
+			const ownerCode = formatOwnerCode(dateParts.yearMonth, this.randomLetters.nextTwoLetters(), seqResult.value)
 			const createResult = await repos.owners.create(ctx, ownerResult.value, ownerCode)
 			if (createResult.isErr()) {
 				return err(createResult.error)

@@ -34,7 +34,7 @@ function createRegisterService(nowIso: string) {
 		sequences: new PgRunningNumberSequenceRepository(tx),
 	}))
 	const clock: Clock = { now: () => new Date(nowIso) }
-	return new RegisterOwnerService(uow, clock, cipher)
+	return new RegisterOwnerService(uow, clock, cipher, { nextTwoLetters: () => "AB" })
 }
 
 function makeCtx(): RequestContext {
@@ -313,7 +313,7 @@ describe("PgOwnerReadRepository.listActive (Postgres integration)", () => {
 			const betaRes = await repo.listActive(makeCtx(), makeFilter({ search: "beta" }))
 			expect(betaRes._unsafeUnwrap().items.map((i) => i.id)).toEqual([idJur])
 
-			const codeRes = await repo.listActive(makeCtx(), makeFilter({ search: "own-20261115" }))
+			const codeRes = await repo.listActive(makeCtx(), makeFilter({ search: "ab0002" }))
 			expect(codeRes._unsafeUnwrap().items.map((i) => i.id)).toEqual([idJur])
 
 			const phoneRes = await repo.listActive(makeCtx(), makeFilter({ search: "3334444" }))
@@ -340,6 +340,32 @@ describe("PgOwnerReadRepository.listActive (Postgres integration)", () => {
 				})
 			)
 			expect(filteredRes._unsafeUnwrap().items.map((i) => i.id)).toEqual([idJur])
+		})
+
+		test("lists and searches legacy OWN-YYYYMMDD-NNNN owner codes", async () => {
+			await pg.db
+				.insertInto("owners")
+				.values({
+					code: "OWN-20250115-0099",
+					type: "JURISTIC",
+					prefix: "COMMERCIAL",
+					first_name: "Legacy Owner Co.",
+					last_name: null,
+					tax_id: "0105542073726",
+					tax_id_hash: null,
+					date_of_birth: null,
+					gender: null,
+					phone_no: "0812345678",
+					email: null,
+					line_id: null,
+					acquisition_channel: "WALK_IN",
+				})
+				.execute()
+
+			const repo = new PgOwnerReadRepository(roDb)
+			const res = await repo.listActive(makeCtx(), makeFilter({ search: "OWN-20250115" }))
+			expect(res.isOk()).toBe(true)
+			expect(res._unsafeUnwrap().items.map((i) => i.ownerCode)).toEqual(["OWN-20250115-0099"])
 		})
 	})
 

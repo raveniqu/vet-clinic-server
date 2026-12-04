@@ -9,7 +9,7 @@ import { PgOwnerRepository } from "./repository/pg-owner.repo"
 import { PgRunningNumberSequenceRepository } from "./repository/pg-running-number-sequence.repo"
 import { type OwnerRoutes, createOwnerRoutes } from "./routes"
 import { DeleteOwnerService } from "./use-case/command/delete-owner/delete-owner.service"
-import type { Clock } from "./use-case/command/owner-command"
+import { type Clock, CryptoRandomLettersGenerator } from "./use-case/command/owner-command"
 import { RegisterOwnerService } from "./use-case/command/register-owner/register-owner.service"
 import { UpdateOwnerService } from "./use-case/command/update-owner/update-owner.service"
 import { GetOwnerByIdService } from "./use-case/query/get-owner-by-id/get-owner-by-id.service"
@@ -32,7 +32,8 @@ export function createOwnerModule(deps: OwnerModuleDeps) {
 		encryptionKey: deps.taxIdEncryptionKey,
 		hmacKey: deps.taxIdHmacKey,
 	})
-	const registerOwnerService = new RegisterOwnerService(uow, deps.clock, taxIdCipher)
+	const randomLetters = new CryptoRandomLettersGenerator()
+	const registerOwnerService = new RegisterOwnerService(uow, deps.clock, taxIdCipher, randomLetters)
 	const updateOwnerService = new UpdateOwnerService(uow, deps.clock, taxIdCipher)
 	const deleteOwnerService = new DeleteOwnerService(uow)
 	const ownerReadRepo = new PgOwnerReadRepository(deps.roDb)
