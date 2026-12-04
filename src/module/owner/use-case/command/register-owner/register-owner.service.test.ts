@@ -9,7 +9,7 @@ import type { UnitOfWork } from "src/core/unit-of-work"
 import type { Owner } from "src/module/owner/domain/owner.domain"
 import type { OwnerRepository, OwnerUnitOfWorkRepos, RunningNumberSequenceRepository } from "src/module/owner/domain/owner.repo"
 import type { TaxIdCipher } from "src/module/owner/domain/tax-id-cipher"
-import { createCryptoRandomLettersGenerator } from "src/module/owner/use-case/command/owner-command"
+import { CryptoRandomLettersGenerator } from "src/module/owner/use-case/command/owner-command"
 import { type Clock, type RandomLettersGenerator, type RegisterIndividualOwnerRequest, type RegisterJuristicOwnerRequest, RegisterOwnerService } from "./register-owner.service"
 
 function makeValidJuristicRequest(): RegisterJuristicOwnerRequest {
@@ -295,8 +295,8 @@ describe("RegisterOwnerService", () => {
 				expect(state.createdOwnerCode).toBe("OWN-202611-AB10000")
 			})
 
-			test("createCryptoRandomLettersGenerator generates two uppercase A-Z letters", () => {
-				const generator = createCryptoRandomLettersGenerator()
+			test("CryptoRandomLettersGenerator generates two uppercase A-Z letters", () => {
+				const generator = new CryptoRandomLettersGenerator()
 				for (let i = 0; i < 50; i += 1) {
 					expect(generator.nextTwoLetters()).toMatch(/^[A-Z]{2}$/)
 				}
