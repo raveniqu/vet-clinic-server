@@ -6,6 +6,7 @@ import type { DB } from "src/shared/db/generated/db"
 import { KyselyUnitOfWork } from "src/shared/db/kysely-uow"
 import { PgRunningNumberSequenceRepository } from "src/shared/db/pg-running-number-sequence.repo"
 import type { PetWriteUnitOfWorkRepos } from "./domain/pet.repo"
+import { PgPetReadRepository } from "./repository/pg-pet-read.repo"
 import { PgPetSpeciesReadRepository } from "./repository/pg-pet-species-read.repo"
 import { PgPetSpeciesRepository } from "./repository/pg-pet-species.repo"
 import { PgPetRepository } from "./repository/pg-pet.repo"
@@ -20,8 +21,11 @@ import { DeletePetService } from "./use-case/command/delete-pet/delete-pet.servi
 import { RegisterPetService } from "./use-case/command/register-pet/register-pet.service"
 import { UpdatePetStatusService } from "./use-case/command/update-pet-status/update-pet-status.service"
 import { UpdatePetService } from "./use-case/command/update-pet/update-pet.service"
+import { GetPetByIdService } from "./use-case/query/get-pet-by-id/get-pet-by-id.service"
+import { GetPetStatisticsService } from "./use-case/query/get-pet-statistics/get-pet-statistics.service"
 import { ListPetBreedsService } from "./use-case/query/list-pet-breeds/list-pet-breeds.service"
 import { ListPetSpeciesService } from "./use-case/query/list-pet-species/list-pet-species.service"
+import { ListPetsService } from "./use-case/query/list-pets/list-pets.service"
 
 export type PetModuleDeps = {
 	readonly rwDb: Kysely<DB>
@@ -40,25 +44,29 @@ export function createPetModule(deps: PetModuleDeps) {
 		createPetBreedService: new CreatePetBreedService(petSpeciesRepo),
 	})
 
+	const petReadRepo = new PgPetReadRepository(deps.roDb)
+	const readRoutes = createPetReadRoutes({
+		listPetsService: new ListPetsService(petReadRepo),
+		getPetStatisticsService: new GetPetStatisticsService(petReadRepo),
+		getPetByIdService: new GetPetByIdService(petReadRepo),
+	})
+
 	const writeUow = new KyselyUnitOfWork<PetWriteUnitOfWorkRepos>(deps.rwDb, (tx) => ({
 		pets: new PgPetRepository(tx),
 		sequences: new PgRunningNumberSequenceRepository(tx),
 	}))
 	const randomLetters = new CryptoRandomLettersGenerator()
-	const registerPetService = new RegisterPetService(writeUow, deps.clock, randomLetters)
-	const updatePetService = new UpdatePetService(writeUow, deps.clock)
-	const updatePetStatusService = new UpdatePetStatusService(writeUow)
-	const deletePetService = new DeletePetService(writeUow)
+	const writeRoutes = createPetWriteRoutes({
+		registerPetService: new RegisterPetService(writeUow, deps.clock, randomLetters),
+		updatePetService: new UpdatePetService(writeUow, deps.clock),
+		updatePetStatusService: new UpdatePetStatusService(writeUow),
+		deletePetService: new DeletePetService(writeUow),
+	})
 
 	const routes = createPetRoutes({
 		speciesRoutes: speciesRoutes,
-		readRoutes: createPetReadRoutes(),
-		writeRoutes: createPetWriteRoutes({
-			registerPetService: registerPetService,
-			updatePetService: updatePetService,
-			updatePetStatusService: updatePetStatusService,
-			deletePetService: deletePetService,
-		}),
+		readRoutes: readRoutes,
+		writeRoutes: writeRoutes,
 		weightRoutes: createPetWeightRoutes(),
 	})
 
