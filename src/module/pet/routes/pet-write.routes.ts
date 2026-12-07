@@ -41,8 +41,9 @@ function parseCanonicalPositiveInt(raw: string): number | null {
 
 function handleAbortOrUnexpected(error: Error, action: string, set: { status?: number | string }): ErrorResponseBody {
 	if (error instanceof RequestAbortedError) {
+		logger.warn("Pet {action} aborted by client", { action: action })
 		set.status = 499
-		return { error_message: error.message }
+		return { error_message: "Client disconnected" }
 	}
 	logger.error("Unexpected error while attempting to {action} pet", {
 		action: action,

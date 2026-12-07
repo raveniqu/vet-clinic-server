@@ -40,7 +40,7 @@ function parseCanonicalPositiveInt(raw: string): number | null {
 export function createPetSpeciesRoutes(deps: PetSpeciesRoutesDeps) {
 	const logger = getLogger(["app", "pet"])
 
-	return new Elysia({ name: "pet-species-routes" })
+	return new Elysia({ name: "pet-species-routes", normalize: false })
 		.use(newAuthPlugin())
 		.get("/api/v1/pet-species", async ({ set, ctx }): Promise<ListPetSpeciesResponse | ErrorResponseBody> => {
 			const result = await deps.listPetSpeciesService.execute(ctx)
