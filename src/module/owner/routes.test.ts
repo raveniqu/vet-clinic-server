@@ -1281,6 +1281,21 @@ describe("DELETE /api/v1/owners/:id", () => {
 			}
 			expect(serviceCalls).toBe(0)
 		})
+
+		test("returns 409 Conflict when service returns ConflictError for owner with active pets", async () => {
+			const app = createDeleteOwnerFakeApp({
+				async execute() {
+					return err(new ConflictError("Cannot delete owner with active pets.", "pets_owner_id_fkey"))
+				},
+			})
+
+			const response = await deleteOwner(app, "42")
+
+			expect(response.status).toBe(409)
+			expect(response.headers.get("x-content-type-options")).toBe("nosniff")
+			expect(response.headers.get("cache-control")).toBe("no-store")
+			expect(await response.json()).toEqual({ error_message: "Cannot delete owner with active pets." })
+		})
 	})
 
 	describe("Exception cases", () => {

@@ -464,7 +464,13 @@ export function createOwnerRoutes(deps: OwnerRoutesDeps) {
 						set.status = 204
 						return undefined
 					},
-					(error) => handleAbortOrUnexpected(error, "delete", set)
+					(error) => {
+						if (error instanceof ConflictError) {
+							set.status = 409
+							return { error_message: error.message }
+						}
+						return handleAbortOrUnexpected(error, "delete", set)
+					}
 				)
 			},
 			{ params: OwnerIdParamsSchema }

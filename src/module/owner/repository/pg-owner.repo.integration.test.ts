@@ -759,6 +759,172 @@ describe("PgOwnerRepository.softDeleteActive (Postgres integration)", () => {
 				expect(reRegJur.value.id).not.toBe(firstJuristic.value.id)
 			}
 		})
+
+		test("unblocks soft-delete when all linked pets are soft-deleted", async () => {
+			const registerService = createService("2026-11-28T10:00:00.000Z")
+			const created = await registerService.execute(makeCtx(), makeIndividualRequest({}))
+			expect(created.isOk()).toBe(true)
+			if (created.isErr()) {
+				return
+			}
+
+			const species = await pg.db.insertInto("pet_species").values({ code: "DOG_SOFTDEL", group: "CANINE" }).returning("id").executeTakeFirstOrThrow()
+			await pg.db
+				.insertInto("pets")
+				.values({
+					code: "P-2026-0001-AA",
+					owner_id: String(created.value.id),
+					name: "Milo",
+					species_id: species.id,
+					temperament: "DOCILE",
+					status: "ACTIVE",
+					deleted_at: new Date("2026-11-29T10:00:00.000Z"),
+				})
+				.execute()
+
+			const uow = createUow()
+			const res = await uow.run(async (repos) => repos.owners.softDeleteActive(makeCtx(), created.value.id))
+
+			expect(res.isOk() && res.value === true).toBe(true)
+
+			const ownerRow = await pg.db.selectFrom("owners").select(["deleted_at"]).where("id", "=", String(created.value.id)).executeTakeFirstOrThrow()
+			expect(ownerRow.deleted_at).not.toBeNull()
+		})
+	})
+
+	describe("Unhappy cases", () => {
+		test("rejects with ConflictError and leaves owner, addresses, and consents untouched when an active pet exists", async () => {
+			const registerService = createService("2026-11-28T10:00:00.000Z")
+			const created = await registerService.execute(makeCtx(), makeIndividualRequest({}))
+			expect(created.isOk()).toBe(true)
+			if (created.isErr()) {
+				return
+			}
+
+			const species = await pg.db.insertInto("pet_species").values({ code: "DOG_ACTIVE", group: "CANINE" }).returning("id").executeTakeFirstOrThrow()
+			await pg.db
+				.insertInto("pets")
+				.values({
+					code: "P-2026-0002-AA",
+					owner_id: String(created.value.id),
+					name: "Buddy",
+					species_id: species.id,
+					temperament: "DOCILE",
+					status: "ACTIVE",
+				})
+				.execute()
+
+			const uow = createUow()
+			const res = await uow.run(async (repos) => repos.owners.softDeleteActive(makeCtx(), created.value.id))
+
+			expect(res.isErr()).toBe(true)
+			if (res.isErr()) {
+				expect(res.error).toBeInstanceOf(ConflictError)
+				expect(res.error.message).toBe("Cannot delete owner with active pets.")
+			}
+
+			const ownerRow = await pg.db.selectFrom("owners").select(["deleted_at"]).where("id", "=", String(created.value.id)).executeTakeFirstOrThrow()
+			expect(ownerRow.deleted_at).toBeNull()
+
+			const addrRows = await pg.db.selectFrom("owner_addresses").select(["is_default", "deleted_at"]).where("owner_id", "=", String(created.value.id)).execute()
+			expect(addrRows).toHaveLength(1)
+			expect(addrRows[0]?.is_default).toBe(true)
+			expect(addrRows[0]?.deleted_at).toBeNull()
+
+			const consentRows = await pg.db.selectFrom("owner_consents").select(["type", "is_granted"]).where("owner_id", "=", String(created.value.id)).execute()
+			expect(consentRows).toHaveLength(2)
+		})
+
+		test("rejects with ConflictError when a DECEASED non-deleted pet still exists", async () => {
+			const registerService = createService("2026-11-28T10:00:00.000Z")
+			const created = await registerService.execute(makeCtx(), makeIndividualRequest({}))
+			expect(created.isOk()).toBe(true)
+			if (created.isErr()) {
+				return
+			}
+
+			const species = await pg.db.insertInto("pet_species").values({ code: "CAT_DECEASED", group: "FELINE" }).returning("id").executeTakeFirstOrThrow()
+			await pg.db
+				.insertInto("pets")
+				.values({
+					code: "P-2026-0003-AA",
+					owner_id: String(created.value.id),
+					name: "Luna",
+					species_id: species.id,
+					temperament: "DOCILE",
+					status: "DECEASED",
+				})
+				.execute()
+
+			const uow = createUow()
+			const res = await uow.run(async (repos) => repos.owners.softDeleteActive(makeCtx(), created.value.id))
+
+			expect(res.isErr()).toBe(true)
+			if (res.isErr()) {
+				expect(res.error).toBeInstanceOf(ConflictError)
+				expect(res.error.message).toBe("Cannot delete owner with active pets.")
+			}
+
+			const ownerRow = await pg.db.selectFrom("owners").select(["deleted_at"]).where("id", "=", String(created.value.id)).executeTakeFirstOrThrow()
+			expect(ownerRow.deleted_at).toBeNull()
+		})
+
+		test("serializes against concurrent pet write holding FOR KEY SHARE on owners and rejects with ConflictError", async () => {
+			const registerService = createService("2026-11-28T10:00:00.000Z")
+			const created = await registerService.execute(makeCtx(), makeIndividualRequest({}))
+			expect(created.isOk()).toBe(true)
+			if (created.isErr()) {
+				return
+			}
+
+			const species = await pg.db.insertInto("pet_species").values({ code: "DOG_CONC", group: "CANINE" }).returning("id").executeTakeFirstOrThrow()
+			const ownerIdText = String(created.value.id)
+
+			let markLocked!: () => void
+			const locked = new Promise<void>((resolve) => {
+				markLocked = resolve
+			})
+			let releasePetTx!: () => void
+			const canCommitPetTx = new Promise<void>((resolve) => {
+				releasePetTx = resolve
+			})
+
+			const petWriteTx = pg.db.transaction().execute(async (tx) => {
+				await tx.selectFrom("owners").select("id").where("id", "=", ownerIdText).where("deleted_at", "is", null).forKeyShare().executeTakeFirstOrThrow()
+				markLocked()
+				await canCommitPetTx
+				await tx
+					.insertInto("pets")
+					.values({
+						code: "P-2026-0004-AA",
+						owner_id: ownerIdText,
+						name: "Rocky",
+						species_id: species.id,
+						temperament: "DOCILE",
+						status: "ACTIVE",
+					})
+					.execute()
+			})
+
+			await locked
+
+			const uow = createUow()
+			const deletePromise = uow.run(async (repos) => repos.owners.softDeleteActive(makeCtx(), created.value.id))
+
+			await new Promise((resolve) => setTimeout(resolve, 100))
+			releasePetTx()
+
+			const [, deleteResult] = await Promise.all([petWriteTx, deletePromise])
+
+			expect(deleteResult.isErr()).toBe(true)
+			if (deleteResult.isErr()) {
+				expect(deleteResult.error).toBeInstanceOf(ConflictError)
+				expect(deleteResult.error.message).toBe("Cannot delete owner with active pets.")
+			}
+
+			const ownerRow = await pg.db.selectFrom("owners").select(["deleted_at"]).where("id", "=", ownerIdText).executeTakeFirstOrThrow()
+			expect(ownerRow.deleted_at).toBeNull()
+		})
 	})
 
 	describe("Exception cases", () => {

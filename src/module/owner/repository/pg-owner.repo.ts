@@ -250,7 +250,7 @@ export class PgOwnerRepository implements OwnerRepository {
 		return ok(ownerId)
 	}
 
-	async softDeleteActive(_ctx: RequestContext, ownerId: number): Promise<Result<boolean, UnexpectedError>> {
+	async softDeleteActive(_ctx: RequestContext, ownerId: number): Promise<Result<boolean, ConflictError | UnexpectedError>> {
 		const idText = String(ownerId)
 
 		const lockQuery = this.tx.selectFrom("owners").select("id").where("id", "=", idText).where("deleted_at", "is", null).forUpdate().executeTakeFirst()
@@ -260,6 +260,15 @@ export class PgOwnerRepository implements OwnerRepository {
 		}
 		if (lockResult.value === undefined) {
 			return ok(false)
+		}
+
+		const activePetQuery = this.tx.selectFrom("pets").select("id").where("owner_id", "=", idText).where("deleted_at", "is", null).limit(1).executeTakeFirst()
+		const activePetResult = await ResultAsync.fromPromise(activePetQuery, mapUnexpectedPgError)
+		if (activePetResult.isErr()) {
+			return err(activePetResult.error)
+		}
+		if (activePetResult.value !== undefined) {
+			return err(new ConflictError("Cannot delete owner with active pets.", "pets_owner_id_fkey"))
 		}
 
 		const deleteAddresses = this.tx
