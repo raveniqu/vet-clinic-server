@@ -3,7 +3,7 @@ import { type Result, ResultAsync, err } from "neverthrow"
 
 import { UnexpectedError, mapPgError } from "src/core/errors"
 import type { RequestContext } from "src/core/request-context"
-import type { RunningNumberSequenceRepository } from "src/module/owner/domain/owner.repo"
+import type { RunningNumberSequenceRepository } from "src/core/running-number-sequence.repo"
 import type { DB } from "src/shared/db/generated/db"
 import { parseSafePositiveInt8 } from "./pg-int8"
 

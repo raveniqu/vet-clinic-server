@@ -33,5 +33,29 @@ An **Owner** currently visible to clinic operations and searches whose unique id
 _Avoid_: Live Owner
 
 **Soft Delete**:
-The one-way removal of an **Owner** and their addresses (including clearing any **Default Address**) that hides them from clinic operations, frees their **Tax ID** and contact identifiers for re-registration as a new **Owner**, and preserves their immutable **PDPA Consent** history.
+The one-way removal of an **Owner** and their addresses (including clearing any **Default Address**) that hides them from clinic operations, frees their **Tax ID** and contact identifiers for re-registration as a new **Owner**, and preserves their immutable **PDPA Consent** history; **Soft Delete** of an **Owner** is blocked while any active **Pet** remains linked to them. **Soft Delete** of a **Pet** is a one-way removal that hides the **Pet** from clinic operations, frees its microchip number for re-registration, and permanently removes its **Pet Weight** records.
 _Avoid_: Archive, Purge, Hard Delete
+
+**Pet**:
+An animal registered under an **Active Owner** with a **Pet Species**, optional **Pet Breed**, physical profile, and **Pet Weight** history.
+_Avoid_: Patient, Animal
+
+**Pet Code**:
+The monthly sequential business identifier (`PET-YYYYMM-{2_letters}NNNN` in `Asia/Bangkok`) assigned to a **Pet**, combining the registration year-month, two random uppercase English letters, and a zero-padded sequence number.
+_Avoid_: Code, Running Number
+
+**Pet Species**:
+A standard or clinic-defined custom species classification (`CANINE`, `FELINE`, or `EXOTIC`) assigned to a **Pet**; custom entries created by clinic staff default to `EXOTIC` and are unique case-insensitively.
+_Avoid_: Animal Type, Species Type
+
+**Pet Breed**:
+A standard or clinic-defined custom breed scoped to a single **Pet Species**, unique case-insensitively within that **Pet Species**.
+_Avoid_: Subspecies, Variety
+
+**Pet Weight**:
+An append-only measurement in kilograms recording a **Pet**'s weight at a point in time, from which both registration weight (first recorded measurement) and latest weight (most recent measurement) are derived.
+_Avoid_: Weight Log, Body Mass
+
+**Pet Status**:
+The clinic lifecycle state of a **Pet** (`ACTIVE`, `INACTIVE`, `LOST`, `TRANSFERRED`, or `DECEASED`); `TRANSFERRED` denotes a **Pet** transferred out to another clinic rather than reassigned to another **Owner** within this clinic, and status transitions are reversible without hiding or locking the record.
+_Avoid_: Lifecycle Flag, Pet State

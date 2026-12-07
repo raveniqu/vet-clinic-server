@@ -16,7 +16,7 @@ import type {
 	OwnerReadRepository,
 } from "src/module/owner/use-case/query/owner-read.repo"
 import type { DB } from "src/shared/db/generated/db"
-import { parseSafeNonNegativeInt8, parseSafePositiveInt8 } from "./pg-int8"
+import { parseSafeNonNegativeInt8, parseSafePositiveInt8 } from "src/shared/db/pg-int8"
 
 const INDIVIDUAL_PREFIXES = new Set<string>(["MR", "MRS", "MS"])
 const JURISTIC_PREFIXES = new Set<string>(["COMMERCIAL", "NON_PROFIT", "OTHER"])

@@ -3,13 +3,13 @@ import { AsyncLocalStorage } from "node:async_hooks"
 import { type LogRecord, configure, reset } from "@logtape/logtape"
 import { type Result, err, ok } from "neverthrow"
 
+import type { Clock } from "src/core/clock"
 import { ConflictError, DomainValidationError, NotFoundError, RequestAbortedError, UnexpectedError } from "src/core/errors"
 import type { RequestContext } from "src/core/request-context"
 import type { UnitOfWork } from "src/core/unit-of-work"
 import type { OwnerDbSnapshot, OwnerUpdatePlan } from "src/module/owner/domain/owner.domain"
 import type { OwnerRepository, OwnerUnitOfWorkRepos, RunningNumberSequenceRepository } from "src/module/owner/domain/owner.repo"
 import type { TaxIdCipher } from "src/module/owner/domain/tax-id-cipher"
-import type { Clock } from "src/module/owner/use-case/command/owner-command"
 import { type UpdateOwnerRequest, UpdateOwnerService } from "./update-owner.service"
 
 function makeIndividualSnapshot(): OwnerDbSnapshot {

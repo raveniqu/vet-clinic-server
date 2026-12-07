@@ -13,10 +13,10 @@ import {
 	RegisterOwnerService,
 } from "src/module/owner/use-case/command/register-owner/register-owner.service"
 import { KyselyUnitOfWork } from "src/shared/db/kysely-uow"
+import { PgRunningNumberSequenceRepository } from "src/shared/db/pg-running-number-sequence.repo"
 import { type TestPostgres, startTestPostgres } from "src/shared/db/pg-testcontainer"
 import { PgOwnerReadRepository } from "./pg-owner-read.repo"
 import { PgOwnerRepository } from "./pg-owner.repo"
-import { PgRunningNumberSequenceRepository } from "./pg-running-number-sequence.repo"
 
 let pg: TestPostgres
 

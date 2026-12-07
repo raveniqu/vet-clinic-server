@@ -15,6 +15,14 @@ const DDL_FILES = [
 	"owner_consents/index.sql",
 	"running_number_sequences/schema.sql",
 	"running_number_sequences/index.sql",
+	"pet_species/schema.sql",
+	"pet_species/index.sql",
+	"pet_breeds/schema.sql",
+	"pet_breeds/index.sql",
+	"pets/schema.sql",
+	"pets/index.sql",
+	"pet_weights/schema.sql",
+	"pet_weights/index.sql",
 ] as const
 
 export type TestPostgres = {

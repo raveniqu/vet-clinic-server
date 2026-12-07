@@ -16,10 +16,10 @@ import {
 import type { OwnerListFilter } from "src/module/owner/use-case/query/owner-read.repo"
 import type { DB } from "src/shared/db/generated/db"
 import { KyselyUnitOfWork } from "src/shared/db/kysely-uow"
+import { PgRunningNumberSequenceRepository } from "src/shared/db/pg-running-number-sequence.repo"
 import { type TestPostgres, startTestPostgres } from "src/shared/db/pg-testcontainer"
 import { PgOwnerReadRepository } from "./pg-owner-read.repo"
 import { PgOwnerRepository } from "./pg-owner.repo"
-import { PgRunningNumberSequenceRepository } from "./pg-running-number-sequence.repo"
 
 let pg: TestPostgres
 let roDb: Kysely<DB>

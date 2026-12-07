@@ -4,12 +4,12 @@ import { type LogRecord, configure, reset } from "@logtape/logtape"
 import { type Result, err, ok } from "neverthrow"
 
 import { ConflictError, DomainValidationError, RequestAbortedError, UnexpectedError } from "src/core/errors"
+import { CryptoRandomLettersGenerator } from "src/core/random-letters"
 import type { RequestContext } from "src/core/request-context"
 import type { UnitOfWork } from "src/core/unit-of-work"
 import type { Owner } from "src/module/owner/domain/owner.domain"
 import type { OwnerRepository, OwnerUnitOfWorkRepos, RunningNumberSequenceRepository } from "src/module/owner/domain/owner.repo"
 import type { TaxIdCipher } from "src/module/owner/domain/tax-id-cipher"
-import { CryptoRandomLettersGenerator } from "src/module/owner/use-case/command/owner-command"
 import { type Clock, type RandomLettersGenerator, type RegisterIndividualOwnerRequest, type RegisterJuristicOwnerRequest, RegisterOwnerService } from "./register-owner.service"
 
 function makeValidJuristicRequest(): RegisterJuristicOwnerRequest {

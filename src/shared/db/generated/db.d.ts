@@ -11,6 +11,8 @@ export type Generated<T> = T extends ColumnType<infer S, infer I, infer U>
 
 export type Int8 = ColumnType<string, bigint | number | string, bigint | number | string>;
 
+export type Numeric = ColumnType<string, number | string, number | string>;
+
 export type Timestamp = ColumnType<Date, Date | string, Date | string>;
 
 export interface OwnerAddresses {
@@ -57,6 +59,54 @@ export interface Owners {
   updated_at: Generated<Timestamp>;
 }
 
+export interface PetBreeds {
+  code: string;
+  created_at: Generated<Timestamp>;
+  id: Generated<Int8>;
+  is_custom: Generated<boolean>;
+  species_id: Int8;
+  updated_at: Generated<Timestamp>;
+}
+
+export interface Pets {
+  breed_id: Int8 | null;
+  code: string;
+  color: string | null;
+  created_at: Generated<Timestamp>;
+  date_of_birth: Timestamp | null;
+  deleted_at: Timestamp | null;
+  id: Generated<Int8>;
+  initial_allergy_history: string | null;
+  initial_medical_history: string | null;
+  is_estimated_date_of_birth: Generated<boolean>;
+  microchip_number: string | null;
+  name: string;
+  owner_id: Int8;
+  reproductive_status: Generated<string>;
+  sex: Generated<string>;
+  species_id: Int8;
+  status: Generated<string>;
+  temperament: string;
+  updated_at: Generated<Timestamp>;
+}
+
+export interface PetSpecies {
+  code: string;
+  created_at: Generated<Timestamp>;
+  group: string;
+  id: Generated<Int8>;
+  is_custom: Generated<boolean>;
+  updated_at: Generated<Timestamp>;
+}
+
+export interface PetWeights {
+  created_at: Generated<Timestamp>;
+  id: Generated<Int8>;
+  measured_at: Generated<Timestamp>;
+  pet_id: Int8;
+  weight_kg: Numeric;
+}
+
 export interface RunningNumberSequences {
   last_number: Generated<Int8>;
   prefix: string;
@@ -67,5 +117,9 @@ export interface DB {
   owner_addresses: OwnerAddresses;
   owner_consents: OwnerConsents;
   owners: Owners;
+  pet_breeds: PetBreeds;
+  pet_species: PetSpecies;
+  pet_weights: PetWeights;
+  pets: Pets;
   running_number_sequences: RunningNumberSequences;
 }

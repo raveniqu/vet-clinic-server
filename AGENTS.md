@@ -1,5 +1,15 @@
 # AGENTS.md — vet-clinic-server
 
+## Agent skills
+
+### Issue tracker
+
+Issues and specs are tracked as GitHub Issues on `raveniqu/vet-clinic-server` via `gh` CLI. See `docs/agents/issue-tracker.md`.
+
+### Domain docs
+
+Single-context layout (`GLOSSARY.md` + `docs/adr/` at repo root). See `docs/agents/domain.md`.
+
 Instructions for AI agents in this repo. Backend-only: no frontend code. Where a specific rule below conflicts with a general principle, the specific rule wins. Items marked **(not yet in repo)** are target architecture: create when needed, never invent alternatives.
 
 ## 1. Role & Operational Directives

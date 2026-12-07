@@ -17,7 +17,7 @@ import type {
 } from "src/module/owner/domain/owner.domain"
 import type { OwnerRepository } from "src/module/owner/domain/owner.repo"
 import type { DB } from "src/shared/db/generated/db"
-import { parseSafePositiveInt8 } from "./pg-int8"
+import { parseSafePositiveInt8 } from "src/shared/db/pg-int8"
 
 const OWNER_CONFLICT_MESSAGES: Record<string, string> = {
 	uniq_owners_tax_id_hash_live: "An active owner with this tax_id already exists.",

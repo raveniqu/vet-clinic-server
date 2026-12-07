@@ -2,6 +2,7 @@ import type { Result } from "neverthrow"
 
 import type { ConflictError, UnexpectedError } from "src/core/errors"
 import type { RequestContext } from "src/core/request-context"
+import type { RunningNumberSequenceRepository } from "src/core/running-number-sequence.repo"
 import type { Owner, OwnerDbSnapshot, OwnerUpdatePlan } from "./owner.domain"
 
 export interface OwnerRepository {
@@ -11,11 +12,9 @@ export interface OwnerRepository {
 	applyUpdate(ctx: RequestContext, ownerId: number, plan: OwnerUpdatePlan): Promise<Result<void, ConflictError | UnexpectedError>>
 }
 
-export interface RunningNumberSequenceRepository {
-	nextNumber(ctx: RequestContext, prefix: string, sequenceDate: string): Promise<Result<number, UnexpectedError>>
-}
-
 export type OwnerUnitOfWorkRepos = {
 	readonly owners: OwnerRepository
 	readonly sequences: RunningNumberSequenceRepository
 }
+
+export type { RunningNumberSequenceRepository }
