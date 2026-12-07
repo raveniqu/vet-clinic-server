@@ -7,7 +7,7 @@ import type { Owner, OwnerDbSnapshot, OwnerUpdatePlan } from "./owner.domain"
 
 export interface OwnerRepository {
 	create(ctx: RequestContext, owner: Owner, ownerCode: string): Promise<Result<number, ConflictError | UnexpectedError>>
-	softDeleteActive(ctx: RequestContext, ownerId: number): Promise<Result<boolean, UnexpectedError>>
+	softDeleteActive(ctx: RequestContext, ownerId: number): Promise<Result<boolean, ConflictError | UnexpectedError>>
 	findActiveForUpdate(ctx: RequestContext, ownerId: number): Promise<Result<OwnerDbSnapshot | null, UnexpectedError>>
 	applyUpdate(ctx: RequestContext, ownerId: number, plan: OwnerUpdatePlan): Promise<Result<void, ConflictError | UnexpectedError>>
 }

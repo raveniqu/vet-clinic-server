@@ -3,7 +3,7 @@ import { AsyncLocalStorage } from "node:async_hooks"
 import { type LogRecord, configure, reset } from "@logtape/logtape"
 import { type Result, err, ok } from "neverthrow"
 
-import { RequestAbortedError, UnexpectedError } from "src/core/errors"
+import { ConflictError, RequestAbortedError, UnexpectedError } from "src/core/errors"
 import type { RequestContext } from "src/core/request-context"
 import type { UnitOfWork } from "src/core/unit-of-work"
 import type { OwnerRepository, OwnerUnitOfWorkRepos, RunningNumberSequenceRepository } from "src/module/owner/domain/owner.repo"
@@ -17,7 +17,7 @@ type FakeState = {
 	seenCtx: RequestContext[]
 }
 
-function createFakeDeps(softDeleteResult?: Result<boolean, UnexpectedError>) {
+function createFakeDeps(softDeleteResult?: Result<boolean, ConflictError | UnexpectedError>) {
 	const state: FakeState = {
 		uowRuns: 0,
 		committed: 0,
@@ -123,6 +123,26 @@ describe("DeleteOwnerService", () => {
 					expect(state.committed).toBe(1)
 					expect(state.rolledBack).toBe(0)
 					expect(state.deletedOwnerIds).toEqual([999])
+					expect(records).toHaveLength(0)
+				})
+			})
+		})
+
+		describe("Unhappy cases", () => {
+			test("rolls back, propagates ConflictError, and emits no info log when owner has active pets", async () => {
+				await withCapturedOwnerLogs(async (records) => {
+					const conflictErr = new ConflictError("Cannot delete owner with active pets.", "pets_owner_id_fkey")
+					const { service, state } = createFakeDeps(err(conflictErr))
+
+					const result = await service.execute({ signal: new AbortController().signal }, { ownerId: 42 })
+
+					expect(result.isErr()).toBe(true)
+					if (result.isErr()) {
+						expect(result.error).toBe(conflictErr)
+					}
+					expect(state.uowRuns).toBe(1)
+					expect(state.committed).toBe(0)
+					expect(state.rolledBack).toBe(1)
 					expect(records).toHaveLength(0)
 				})
 			})
