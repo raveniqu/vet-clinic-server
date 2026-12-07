@@ -85,6 +85,7 @@ function toListPetItem(item: PetListItemRecord): ListPetsResponse["data"][number
 		species_code: item.speciesCode,
 		breed_code: item.breedCode,
 		date_of_birth: item.dateOfBirth,
+		is_estimated_date_of_birth: item.isEstimatedDateOfBirth,
 		latest_weight_kg: item.latestWeightKg,
 		reproductive_status: item.reproductiveStatus,
 		status: item.status,

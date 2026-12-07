@@ -22,6 +22,7 @@ function makePetListItem(id: number): PetListItemRecord {
 		speciesCode: "DOG",
 		breedCode: "Poodle",
 		dateOfBirth: "2023-01-15",
+		isEstimatedDateOfBirth: false,
 		latestWeightKg: 5.25,
 		reproductiveStatus: "NEUTERED",
 		status: "ACTIVE",

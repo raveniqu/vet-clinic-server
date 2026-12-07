@@ -194,6 +194,7 @@ describe("PgPetReadRepository (integration)", () => {
 					expect(searchRes.value.totalItems).toBe(1)
 					expect(searchRes.value.items).toHaveLength(1)
 					expect(searchRes.value.items[0]?.id).toBe(pet1)
+					expect(searchRes.value.items[0]?.isEstimatedDateOfBirth).toBe(false)
 					expect(searchRes.value.items[0]?.latestWeightKg).toBe(5.125)
 				}
 

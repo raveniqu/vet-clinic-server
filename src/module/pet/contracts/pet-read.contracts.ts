@@ -36,6 +36,7 @@ const PetListItemSchema = t.Object(
 		species_code: t.String(),
 		breed_code: t.Nullable(t.String()),
 		date_of_birth: t.Nullable(t.String()),
+		is_estimated_date_of_birth: t.Boolean(),
 		latest_weight_kg: t.Nullable(t.Number()),
 		reproductive_status: t.Union([t.Literal("NEUTERED"), t.Literal("INTACT"), t.Literal("UNKNOWN")]),
 		status: t.Union([t.Literal("ACTIVE"), t.Literal("INACTIVE"), t.Literal("LOST"), t.Literal("TRANSFERRED"), t.Literal("DECEASED")]),

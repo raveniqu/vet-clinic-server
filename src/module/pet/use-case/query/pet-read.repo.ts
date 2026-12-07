@@ -25,6 +25,7 @@ export type PetListItemRecord = {
 	readonly speciesCode: string
 	readonly breedCode: string | null
 	readonly dateOfBirth: string | null
+	readonly isEstimatedDateOfBirth: boolean
 	readonly latestWeightKg: number | null
 	readonly reproductiveStatus: PetReproductiveStatus
 	readonly status: PetStatus
