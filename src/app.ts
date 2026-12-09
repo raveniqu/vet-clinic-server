@@ -1,6 +1,7 @@
 import { Elysia } from "elysia"
 
 import type { OwnerRoutes } from "src/module/owner"
+import type { PetRoutes } from "src/module/pet"
 import type { AppEnvConfig } from "src/shared/config/env"
 import { newAuthPlugin } from "src/shared/http/auth-plugin"
 import { newErrorPlugin } from "src/shared/http/error-plugin"
@@ -12,19 +13,17 @@ type CreateAppDeps = {
 	readonly nodeEnv: AppEnvConfig["NODE_ENV"]
 	readonly corsOrigins: string[]
 	readonly ownerRoutes?: OwnerRoutes
+	readonly petRoutes?: PetRoutes
 }
 
 export function createApp(deps: CreateAppDeps) {
-	const app = new Elysia({ name: "api", normalize: false })
+	const base = new Elysia({ name: "api", normalize: false })
 		.use(newLoggerPlugin())
 		.use(newSecurityPlugin({ nodeEnv: deps.nodeEnv, allowedOrigins: deps.corsOrigins }))
 		.use(newErrorPlugin())
 		.use(newAuthPlugin())
 		.use(newHealthPlugin())
 
-	if (deps.ownerRoutes !== undefined) {
-		return app.use(deps.ownerRoutes)
-	}
-
-	return app
+	const withOwner = deps.ownerRoutes !== undefined ? base.use(deps.ownerRoutes) : base
+	return deps.petRoutes !== undefined ? withOwner.use(deps.petRoutes) : withOwner
 }

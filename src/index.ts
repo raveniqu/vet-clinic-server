@@ -2,6 +2,7 @@ import { getLogger } from "@logtape/logtape"
 
 import { createApp } from "src/app"
 import { createOwnerModule } from "src/module/owner"
+import { createPetModule } from "src/module/pet"
 import { loadConfig } from "src/shared/config/env"
 import { createDbPools, waitForDbReady } from "src/shared/db/client"
 import { setupLogging } from "src/shared/logger/logtape"
@@ -30,18 +31,27 @@ if (dbReady.isErr()) {
 	process.exit(1)
 }
 
+const clock = { now: () => new Date() }
+
 const ownerModule = createOwnerModule({
 	rwDb: db.rw,
 	roDb: db.ro,
-	clock: { now: () => new Date() },
+	clock: clock,
 	taxIdEncryptionKey: conf.TAX_ID_ENCRYPTION_KEY,
 	taxIdHmacKey: conf.TAX_ID_HMAC_KEY,
+})
+
+const petModule = createPetModule({
+	rwDb: db.rw,
+	roDb: db.ro,
+	clock: clock,
 })
 
 const app = createApp({
 	nodeEnv: conf.NODE_ENV,
 	corsOrigins: conf.CORS_ORIGINS,
 	ownerRoutes: ownerModule.routes,
+	petRoutes: petModule.routes,
 }).listen({
 	port: conf.PORT,
 	maxRequestBodySize: 7 * 1024 * 1024, // 7 MB cap

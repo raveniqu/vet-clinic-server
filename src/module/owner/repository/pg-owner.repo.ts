@@ -17,7 +17,7 @@ import type {
 } from "src/module/owner/domain/owner.domain"
 import type { OwnerRepository } from "src/module/owner/domain/owner.repo"
 import type { DB } from "src/shared/db/generated/db"
-import { parseSafePositiveInt8 } from "./pg-int8"
+import { parseSafePositiveInt8 } from "src/shared/db/pg-int8"
 
 const OWNER_CONFLICT_MESSAGES: Record<string, string> = {
 	uniq_owners_tax_id_hash_live: "An active owner with this tax_id already exists.",
@@ -250,7 +250,7 @@ export class PgOwnerRepository implements OwnerRepository {
 		return ok(ownerId)
 	}
 
-	async softDeleteActive(_ctx: RequestContext, ownerId: number): Promise<Result<boolean, UnexpectedError>> {
+	async softDeleteActive(_ctx: RequestContext, ownerId: number): Promise<Result<boolean, ConflictError | UnexpectedError>> {
 		const idText = String(ownerId)
 
 		const lockQuery = this.tx.selectFrom("owners").select("id").where("id", "=", idText).where("deleted_at", "is", null).forUpdate().executeTakeFirst()
@@ -260,6 +260,15 @@ export class PgOwnerRepository implements OwnerRepository {
 		}
 		if (lockResult.value === undefined) {
 			return ok(false)
+		}
+
+		const activePetQuery = this.tx.selectFrom("pets").select("id").where("owner_id", "=", idText).where("deleted_at", "is", null).limit(1).executeTakeFirst()
+		const activePetResult = await ResultAsync.fromPromise(activePetQuery, mapUnexpectedPgError)
+		if (activePetResult.isErr()) {
+			return err(activePetResult.error)
+		}
+		if (activePetResult.value !== undefined) {
+			return err(new ConflictError("Cannot delete owner with active pets.", "pets_owner_id_fkey"))
 		}
 
 		const deleteAddresses = this.tx
