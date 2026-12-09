@@ -136,7 +136,7 @@ describe("PetReadRoutes", () => {
 				expect(res.status).toBe(200)
 				expect(body).toEqual({
 					page: 1,
-					limit: 20,
+					limit: 10,
 					total_items: 1,
 					total_pages: 1,
 					has_next: false,
@@ -167,7 +167,7 @@ describe("PetReadRoutes", () => {
 				expect(execute).toHaveBeenCalledTimes(1)
 				expect(execute.mock.calls[0]?.[1]).toEqual({
 					page: 1,
-					limit: 20,
+					limit: 10,
 					search: null,
 					ownerId: null,
 					sort: "id:desc",
@@ -206,7 +206,7 @@ describe("PetReadRoutes", () => {
 				const execute = mock(async () =>
 					ok<ListPetsResult>({
 						page: 1,
-						limit: 20,
+						limit: 10,
 						totalItems: 0,
 						totalPages: 0,
 						hasNext: false,

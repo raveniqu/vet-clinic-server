@@ -48,7 +48,7 @@ function parseListPetsQuery(query: ListPetsQuery): Result<ListPetsRequest, strin
 		page = parsedPage
 	}
 
-	let limit = 20
+	let limit = 10
 	if (query.limit !== undefined) {
 		const parsedLimit = parseCanonicalPositiveInt(query.limit)
 		if (parsedLimit === null || parsedLimit > 100) {
