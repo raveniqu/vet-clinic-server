@@ -1,4 +1,5 @@
 import { afterAll, beforeAll, beforeEach, describe, expect, test } from "bun:test"
+import { sql } from "kysely"
 import { err } from "neverthrow"
 
 import { ConflictError, DomainValidationError, NotFoundError, UnexpectedError } from "src/core/errors"
@@ -288,6 +289,25 @@ describe("PgPetRepository & Pet Write Commands (integration)", () => {
 		expect(afterEdit.initial_allergy_history).toBe("Peanuts")
 		expect(afterEdit.initial_medical_history).toBe("Healthy")
 		expect(afterEdit.created_at.getTime()).toBe(before.created_at.getTime())
+
+		// Blank dateOfBirth coerces to null in PostgreSQL
+		const clearDobRes = await updatePet.execute(makeCtx(), {
+			petId: petId,
+			ownerId: ownerId,
+			name: "Milo II",
+			speciesId: speciesId,
+			breedId: breedId,
+			sex: "MALE",
+			reproductiveStatus: "NEUTERED",
+			dateOfBirth: "   ",
+			isEstimatedDateOfBirth: false,
+			color: null,
+			temperament: "NERVOUS",
+			microchipNumber: null,
+		})
+		expect(clearDobRes.isOk()).toBe(true)
+		const afterClearDob = await pg.db.selectFrom("pets").select("date_of_birth").where("id", "=", String(petId)).executeTakeFirstOrThrow()
+		expect(afterClearDob.date_of_birth).toBeNull()
 	})
 
 	test("PATCH transitions status reversibly and preserves updated_at on no-op", async () => {
@@ -412,5 +432,57 @@ describe("PgPetRepository & Pet Write Commands (integration)", () => {
 
 		const seqRows = await pg.db.selectFrom("running_number_sequences").selectAll().execute()
 		expect(seqRows.length).toBe(0)
+	})
+
+	test("rolls back pet insert and sequence when pet_weights insert fails", async () => {
+		await sql`
+			CREATE OR REPLACE FUNCTION test_fail_pet_weights_insert()
+			RETURNS trigger
+			LANGUAGE plpgsql
+			AS $$
+			BEGIN
+				RAISE EXCEPTION 'simulated pet_weights insert failure';
+			END;
+			$$
+		`.execute(pg.db)
+		await sql`
+			CREATE TRIGGER trg_test_fail_pet_weights_insert
+			BEFORE INSERT ON pet_weights
+			FOR EACH ROW
+			EXECUTE FUNCTION test_fail_pet_weights_insert()
+		`.execute(pg.db)
+
+		try {
+			const res = await registerPet.execute(makeCtx(), {
+				ownerId: ownerId,
+				name: "Rollback Pet",
+				speciesId: speciesId,
+				breedId: breedId,
+				sex: "MALE",
+				reproductiveStatus: "NEUTERED",
+				dateOfBirth: null,
+				isEstimatedDateOfBirth: false,
+				color: null,
+				temperament: "DOCILE",
+				initialAllergyHistory: null,
+				initialMedicalHistory: null,
+				microchipNumber: null,
+				registrationWeightKg: 4.5,
+			})
+			expect(res.isErr()).toBe(true)
+			if (res.isErr()) {
+				expect(res.error).toBeInstanceOf(UnexpectedError)
+			}
+
+			const petRows = await pg.db.selectFrom("pets").selectAll().execute()
+			const weightRows = await pg.db.selectFrom("pet_weights").selectAll().execute()
+			const seqRows = await pg.db.selectFrom("running_number_sequences").selectAll().execute()
+			expect(petRows.length).toBe(0)
+			expect(weightRows.length).toBe(0)
+			expect(seqRows.length).toBe(0)
+		} finally {
+			await sql`DROP TRIGGER IF EXISTS trg_test_fail_pet_weights_insert ON pet_weights`.execute(pg.db)
+			await sql`DROP FUNCTION IF EXISTS test_fail_pet_weights_insert()`.execute(pg.db)
+		}
 	})
 })

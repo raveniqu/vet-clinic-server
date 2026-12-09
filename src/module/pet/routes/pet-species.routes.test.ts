@@ -66,6 +66,7 @@ describe("PetSpeciesRoutes", () => {
 				})
 				const abortedRes = await abortedApp.handle(new Request("http://localhost/api/v1/pet-species"))
 				expect(abortedRes.status).toBe(499)
+				expect(await abortedRes.json()).toEqual({ error_message: "Client disconnected" })
 
 				const errApp = createTestApp({
 					listPetSpeciesService: {

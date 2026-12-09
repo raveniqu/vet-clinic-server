@@ -24,7 +24,22 @@ export type PetSpeciesRoutesDeps = {
 	readonly createPetBreedService: CreatePetBreedUseCase
 }
 
+const logger = getLogger(["app", "pet"])
 const CANONICAL_POSITIVE_INT_PATTERN = /^[1-9][0-9]*$/
+
+function handleAbortOrUnexpected(error: Error, action: string, set: { status?: number | string }): ErrorResponseBody {
+	if (error instanceof RequestAbortedError) {
+		logger.warn("Pet {action} aborted by client", { action: action })
+		set.status = 499
+		return { error_message: "Client disconnected" }
+	}
+	logger.error("Unexpected error while attempting to {action}", {
+		action: action,
+		reason: error.message,
+	})
+	set.status = 500
+	return { error_message: "Internal Server Error" }
+}
 
 function parseCanonicalPositiveInt(raw: string): number | null {
 	if (!CANONICAL_POSITIVE_INT_PATTERN.test(raw)) {
@@ -38,8 +53,6 @@ function parseCanonicalPositiveInt(raw: string): number | null {
 }
 
 export function createPetSpeciesRoutes(deps: PetSpeciesRoutesDeps) {
-	const logger = getLogger(["app", "pet"])
-
 	return new Elysia({ name: "pet-species-routes", normalize: false })
 		.use(newAuthPlugin())
 		.get("/api/v1/pet-species", async ({ set, ctx }): Promise<ListPetSpeciesResponse | ErrorResponseBody> => {
@@ -57,16 +70,7 @@ export function createPetSpeciesRoutes(deps: PetSpeciesRoutesDeps) {
 					}
 					return { species: species }
 				},
-				(error) => {
-					if (error instanceof RequestAbortedError) {
-						logger.debug("Pet species list aborted by client")
-						set.status = 499
-						return { error_message: "Client Closed Request" }
-					}
-					logger.error("Unexpected error listing pet species: {message}", { message: error.message, cause: error.cause })
-					set.status = 500
-					return { error_message: "Internal Server Error" }
-				}
+				(error) => handleAbortOrUnexpected(error, "list species", set)
 			)
 		})
 		.post(
@@ -88,14 +92,7 @@ export function createPetSpeciesRoutes(deps: PetSpeciesRoutesDeps) {
 							set.status = 409
 							return { error_message: error.message }
 						}
-						if (error instanceof RequestAbortedError) {
-							logger.debug("Pet species creation aborted by client")
-							set.status = 499
-							return { error_message: "Client Closed Request" }
-						}
-						logger.error("Unexpected error creating pet species: {message}", { message: error.message, cause: error.cause })
-						set.status = 500
-						return { error_message: "Internal Server Error" }
+						return handleAbortOrUnexpected(error, "create species", set)
 					}
 				)
 			},
@@ -129,14 +126,7 @@ export function createPetSpeciesRoutes(deps: PetSpeciesRoutesDeps) {
 							set.status = 404
 							return { error_message: error.message }
 						}
-						if (error instanceof RequestAbortedError) {
-							logger.debug("Pet breeds list aborted by client")
-							set.status = 499
-							return { error_message: "Client Closed Request" }
-						}
-						logger.error("Unexpected error listing pet breeds: {message}", { message: error.message, cause: error.cause })
-						set.status = 500
-						return { error_message: "Internal Server Error" }
+						return handleAbortOrUnexpected(error, "list breeds", set)
 					}
 				)
 			},
@@ -171,14 +161,7 @@ export function createPetSpeciesRoutes(deps: PetSpeciesRoutesDeps) {
 							set.status = 409
 							return { error_message: error.message }
 						}
-						if (error instanceof RequestAbortedError) {
-							logger.debug("Pet breed creation aborted by client")
-							set.status = 499
-							return { error_message: "Client Closed Request" }
-						}
-						logger.error("Unexpected error creating pet breed: {message}", { message: error.message, cause: error.cause })
-						set.status = 500
-						return { error_message: "Internal Server Error" }
+						return handleAbortOrUnexpected(error, "create breed", set)
 					}
 				)
 			},

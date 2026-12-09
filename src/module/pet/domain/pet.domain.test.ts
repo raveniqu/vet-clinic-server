@@ -204,6 +204,24 @@ describe("Pet", () => {
 					})
 				}
 			})
+
+			test("coerces blank dateOfBirth to null and plans change from non-null dateOfBirth", () => {
+				const pet = Pet.fromPetDb(makeSnapshot({ dateOfBirth: "2024-05-01" }))
+				const validated = Pet.validateProfileUpdateInput(
+					makeUpdateInput({
+						dateOfBirth: "   ",
+					}),
+					{ todayBangkokIso: TODAY }
+				)
+				expect(validated.isOk()).toBe(true)
+				if (validated.isOk()) {
+					const plan = pet.planProfileUpdate(validated.value)
+					expect(plan.hasChanges).toBe(true)
+					expect(plan.columns).toEqual({
+						dateOfBirth: null,
+					})
+				}
+			})
 		})
 	})
 

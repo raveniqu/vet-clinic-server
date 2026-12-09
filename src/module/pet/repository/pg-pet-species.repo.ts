@@ -12,11 +12,31 @@ type PgCodeLike = {
 	readonly code?: unknown
 }
 
+const SPECIES_CONFLICT_MESSAGES: Record<string, string> = {
+	uq_pet_species_code_lower: "Pet species code already exists.",
+}
+
+const BREED_CONFLICT_MESSAGES: Record<string, string> = {
+	uq_pet_breeds_species_code: "Pet breed code already exists for this species.",
+}
+
 function isPgForeignKeyViolation(error: unknown): boolean {
 	if (typeof error === "object" && error !== null) {
 		return (error as PgCodeLike).code === "23503"
 	}
 	return false
+}
+
+function mapSpeciesWriteError(error: unknown, conflictMessages: Record<string, string>): ConflictError | UnexpectedError {
+	const mapped = mapPgError(error)
+	if (mapped instanceof ConflictError && mapped.constraint !== null) {
+		const message = conflictMessages[mapped.constraint]
+		if (message !== undefined) {
+			return new ConflictError(message, mapped.constraint)
+		}
+		return new UnexpectedError(mapped.message, error)
+	}
+	return mapped instanceof UnexpectedError ? mapped : new UnexpectedError(mapped.message, error)
 }
 
 export class PgPetSpeciesRepository implements PetSpeciesRepository {
@@ -37,13 +57,7 @@ export class PgPetSpeciesRepository implements PetSpeciesRepository {
 				})
 				.returning("id")
 				.executeTakeFirstOrThrow(),
-			(error) => {
-				const mapped = mapPgError(error)
-				if (mapped instanceof ConflictError) {
-					return new ConflictError("Pet species code already exists.", mapped.constraint)
-				}
-				return mapped
-			}
+			(error) => mapSpeciesWriteError(error, SPECIES_CONFLICT_MESSAGES)
 		)
 
 		if (res.isErr()) {
@@ -86,11 +100,7 @@ export class PgPetSpeciesRepository implements PetSpeciesRepository {
 				if (isPgForeignKeyViolation(error)) {
 					return new NotFoundError("Pet species not found.")
 				}
-				const mapped = mapPgError(error)
-				if (mapped instanceof ConflictError) {
-					return new ConflictError("Pet breed code already exists for this species.", mapped.constraint)
-				}
-				return mapped
+				return mapSpeciesWriteError(error, BREED_CONFLICT_MESSAGES)
 			}
 		)
 

@@ -53,6 +53,7 @@ Before declaring work done: `bun run format && bun run lint && bunx tsc --noEmit
 
 - **Folder names singular:** `module/`, `repository/`, `use-case/`, `command/`, `query/`, `seed/`.
 - **Locality:** keep files, helpers, request/response types next to their caller. Move up (`use-case/query/`, `src/shared/`, `src/core/`) only when ≥2 callers share it.
+- **Large modules (`contracts/` & `routes/` split):** smaller modules (`module/owner/`) keep single `contracts.ts`, `routes.ts`, and `routes.test.ts` at module root. When a module grows larger (multiple sub-routers or >5 endpoints, as in `module/pet/`), splitting into `contracts/*.contracts.ts` and `routes/*.routes.ts` (+ colocated `*.routes.test.ts`) is allowed; still no barrel `index.ts` in subfolders.
 
 ```text
 ├── db/

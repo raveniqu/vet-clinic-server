@@ -8,6 +8,7 @@ import type { PetRepository, SpeciesAndBreedCheck } from "src/module/pet/domain/
 import type { DB } from "src/shared/db/generated/db"
 import { parseSafePositiveInt8 } from "src/shared/db/pg-int8"
 
+// Intentionally omit `pets_code_key` (app-generated `pets.code` inline UNIQUE) so collisions surface as 500 UnexpectedError per ADR-0005.
 const PET_CONFLICT_MESSAGES: Record<string, string> = {
 	uq_pets_microchip_number: "An active pet with this microchip_number already exists.",
 }

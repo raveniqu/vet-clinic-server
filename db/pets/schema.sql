@@ -15,7 +15,7 @@ CREATE TABLE pets (
     owner_id BIGINT NOT NULL REFERENCES owners (id) ON DELETE RESTRICT,
     name VARCHAR(150) NOT NULL,
     species_id BIGINT NOT NULL REFERENCES pet_species (id) ON DELETE RESTRICT,
-    breed_id BIGINT NULL REFERENCES pet_breeds (id) ON DELETE SET NULL,
+    breed_id BIGINT NULL REFERENCES pet_breeds (id) ON DELETE RESTRICT,
 
     -- Demographics & Physical Attributes
     sex VARCHAR(25) NOT NULL DEFAULT 'UNKNOWN',
