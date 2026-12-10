@@ -1,0 +1,24 @@
+---
+trigger: model_decision
+description: Apply when designing API contracts (Apidog or Elysia), writing Kysely SQL queries, authoring DDL, or implementing routes and repositories in vet-clinic-server.
+---
+
+# API, Elysia & SQL Conventions
+
+1. **No response-field SQL aliases:** Select raw table column names in Kysely/SQL (e.g., `code`, never `code AS species_code` or `code AS breed_code`). Map DB column names to wire response field names in the route/DTO mapper layer.
+2. **Collection response envelopes:**
+   - Paginated tables return `{ page, limit, total_items, total_pages, has_next, has_prev, data: [...] }`.
+   - Unpaginated lookup or sub-resource lists return a resource-named object wrapper (e.g., `{ species: [...] }`, `{ breeds: [...] }`, `{ weights: [...] }`) rather than bare arrays or `{ data: [...] }`.
+3. **Blank-string coercion on nullable string inputs (new endpoints):**
+   - Coerce empty or whitespace-only strings (`trim === ""`) to `null` on nullable string request fields.
+   - For patterned nullable strings (e.g., `date_of_birth`, `microchip_number`, `measured_at`), allow `^\s*$` alongside the valid pattern and `null` in wire schemas so domain normalization runs cleanly.
+   - Keep non-string nullable fields strictly typed (`400` on `""`) and blank required strings rejected with `422`. Do not retroactively change released endpoints unless requested.
+4. **ISO 8601 calendar dates for `DATE` columns:** Use `YYYY-MM-DD` (`format: "date"`) for `DATE` fields such as `date_of_birth` — never full `date-time` — to prevent timezone off-by-one-day shifts.
+5. **`PUT` vs `PATCH` and Elysia path parameter consistency:**
+   - Use `PUT` for full editable-profile replacement (preserving immutable or separately managed fields such as generated codes, lifecycle `status`, initial histories, and append-only logs; skip DB writes on total no-op).
+   - Use `PATCH /api/v1/<resource>/{id}` for targeted lifecycle/partial updates (idempotent `204` no-op preserving `updated_at`).
+   - Use a single uniform dynamic parameter name per path segment across all Elysia routes so the radix router never conflicts.
+6. **Always set `normalize: false` on every Elysia sub-router:** Every `new Elysia({ name: "...", normalize: false })` plugin/sub-router must disable normalization so `additionalProperties: false` strictly rejects unknown fields with `400` instead of silently stripping them.
+7. **Uniform `499` / `500` route handling & PII-free error logging:** Every route file in a module must share the same `handleAbortOrUnexpected` contract: `RequestAbortedError` → `499` `{ "error_message": "Client disconnected" }` logged at `warn`; unexpected errors → `500` `{ "error_message": "Internal Server Error" }` logged at `error` with `errorCode` and `reason` only — never log raw `cause` objects (PostgreSQL error `detail` can carry PII/offending values).
+8. **Explicit `23505` constraint allowlist:** Never map every PostgreSQL `23505` violation to `409 Conflict`. Map only explicitly allowlisted constraint/index names (`Record<string, string>`) to `409`; unknown constraints (including app-generated code collisions like `pets_code_key`) must surface `500 UnexpectedError`.
+9. **DDL FK & index hygiene:** Default foreign keys to `ON DELETE RESTRICT` (avoid `ON DELETE SET NULL` that silently erases history), and only add non-unique indexes actually used by implemented queries (no speculative dead-weight indexes).

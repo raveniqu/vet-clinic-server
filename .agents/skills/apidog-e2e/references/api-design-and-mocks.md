@@ -1,0 +1,24 @@
+# Apidog API Design & Cloud Mock Cheatsheet (`vet-clinic-server`)
+
+## 1. CLI Quirks Not Covered in `SKILL.md`
+
+1. **Trailing/leading non-JSON stdout:** Node emits `ExperimentalWarning` before JSON and `apidog endpoint create` appends `💡 Post-creation check:` after JSON. Always slice stdout from the first `{` to the last `}` before `JSON.parse`.
+2. **`responseExamples[].id` validation failure on update:** `apidog endpoint get` returns UUID strings for `responseExamples[].id`, which fails `cli-schema validate endpoint-update` (`should be integer`). Strip non-integer `id` fields from `responseExamples` before validating and calling `endpoint update`.
+3. **Required/unsupported flags:** `apidog branch list` requires `--type sprint|general|ai|all`; `apidog schema list` and `apidog mock list` do not accept `--limit`.
+
+## 2. Bottom-Up Schemas & Endpoint Authoring
+
+- Mirror existing folder layouts: `/api/<resource>/{Query,Command}` for endpoints and `<module>/{shared,list,single,register,...}` for schemas.
+- Create leaf schemas first and reference them in parent schemas/endpoints via `$ref: "#/definitions/<schemaId>"` with `additionalProperties: false` on object schemas.
+- Bind existing project error response components (`400`, `401`, `403`, `404`, `409`, `422`, `500`) in both `responses` (`referencedResponseId`) and `commonResponseStatus`.
+- Use realistic Thai clinic data in `responseExamples` (e.g. `สุนัข`, `แมว`, `พันธุ์ผสม/พันธุ์ไทย`, Thai owner/pet names).
+
+## 3. Frontend Cloud Mock Trigger Conventions
+
+- Always set actual HTTP status codes (`200`, `201`, `204`, `400`, `401`, `404`, `409`, `422`, `500`) and canonical `{ "error_message": "..." }` bodies (`bodyType: "raw"` with `""` for `204`).
+- Match each endpoint's exact path parameter name in `location: "path"` conditions (`id` vs `pet_id` vs `species_id`) and use JSONPath (`$.field`) in `location: "body"` conditions.
+- Standard frontend trigger conventions:
+  - **Path ID errors:** `"0"` → `400`, `"999"` → `404`, `"500"` → `500`, `"409"` → `409`
+  - **Query triggers:** `limit=101` → `400`, `search=notfound` → empty `200`, `trigger=trigger-500` → `500`
+  - **Header triggers** (for endpoints without path/query IDs): `x-mock-error: 401` / `500`
+  - **Body triggers:** duplicate unique field → `409`, blank `"   "` → `422`, future date → `422`, malformed pattern → `400`

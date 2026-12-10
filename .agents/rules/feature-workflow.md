@@ -15,10 +15,15 @@ Default pipeline for API/feature tickets in this repo:
 2. **Skills during implementation:** Read and apply `ponytail`, plus `elysiajs` whenever a feature or API endpoint is involved.
 3. **Do not jump stages:** Only write glossary/ADR docs during `wayfinder` / `grill-with-docs`, Spec issue during `to-spec`, and tracer-bullet tickets during `to-tickets`.
 4. **Parallel Apidog work & local-first E2E:** Author and update Apidog resources (endpoint specs, shared schemas, test cases, scenarios) in parallel with backend implementation instead of waiting for DEV deployment. Resolve Apidog project/suite/environment IDs via `apidog` CLI (asking the user if multiple choices exist), verify against `Localhost` first, then re-run against `DEV` after merge/deploy (and any manual DEV SQL).
+5. **Manual DEV SQL before `/implement-spec`:** Whenever a feature adds or modifies `db/<table>/` DDL, remind the user to apply `schema.sql` + `index.sql` in dependency order in DBeaver as `dev_user_rw` (per ADR-0001) before starting the fresh implementation session — `bun run db:types` runs `kysely-codegen` against `DATABASE_RW_URL` (`.env.local` → DEV DB).
+6. **Branching & execution strategy:** Never implement on `main`; create a feature branch (`feature/<slug>`). Choose sequential vs parallel(/implement-spec) execution per task: run small or tightly coupled work sequentially on the branch; for larger multi-slice features, land shared foundation first (e.g. `db:types`, Testcontainers DDL, module shell) and parallelize disjoint vertical slices in isolated worktrees/workspaces merging back into the feature branch.
+7. **Do not inspect UI preview links unprompted:** When a tracker issue references a frontend preview URL, skip browser inspection unless the user explicitly asks.
+8. **Refresh E2E evidence & Spec on post-review deltas:** When an additive contract change lands on an open PR (e.g., new response field or changed default `limit`), sync Apidog schema/mocks, record the delta on the Spec issue, and re-run Localhost Apidog E2E against HEAD so PR evidence never goes stale.
 
 ## GitHub Issue Hierarchy & Links
 
 - **Team tracking ticket** (e.g. `#18`) is the parent of the **Spec** issue (`Spec: <METHOD> <path> — ...`, label `ready-for-agent`, assignee `@me`).
 - **Implementation** and **Apidog E2E** tickets are sub-issues of the **Spec** issue (`ready-for-agent`, assignee `@me`), referencing the team tracking ticket in `## Parent`.
 - Link sub-issues via REST: `gh api -X POST repos/<owner>/<repo>/issues/<parent_num>/sub_issues -F sub_issue_id=<child_rest_id>`.
-- Link blocking edges in dependency order via REST: `gh api -X POST repos/<owner>/<repo>/issues/<blocked_num>/dependencies/blocked_by -F issue_id=<blocker_rest_id>`.
+- Link blocking edges in dependency order via REST: `gh api -X POST repos/<owner>/<repo>/issues/<blocked_num>/dependencies/blocked_by -F issue_id=<blocker_rest_id>`. Omit redundant `## Blocked by` text sections in GitHub tickets when native blocking links are set.
+- **PR issue links:** Use explicit `Closes GitHub issue #<num>` / `Relates to GitHub issue #<num>` lines in PR bodies; because GitHub does not auto-close non-adjacent wording, close issues post-merge via [issue-closeout.md](./issue-closeout.md).
