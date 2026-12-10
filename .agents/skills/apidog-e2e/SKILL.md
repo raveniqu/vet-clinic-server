@@ -16,7 +16,7 @@ description: >-
 
 ## 2. Post-Processors & Contract Testing
 
-- **Pre-processor Dynamic Values**: In `customScript` pre-processors, use legacy Apidog Dynamic Values (`pm.variables.replaceIn("{{$randomPhoneNumber}}")`, `{{$timestamp}}`, `{{$randomInt}}`), never newer Faker dot-syntax (`{{$phone.number}}`), which fails to resolve in Apidog runner.
+- **Pre-processor Dynamic Values**: In `customScript` pre-processors, use legacy Apidog Dynamic Values like Postman-style (`pm.variables.replaceIn("{{$randomPhoneNumber}}")`, `{{$timestamp}}`, `{{$randomInt}}`), never newer Faker dot-syntax (`{{$phone.number}}`), which fails to resolve in Apidog runner.
 - **Do NOT duplicate schema/status assertions** in `postProcessors` scripts (`pm.response.to.have.status(...)`, `Object.keys(body)`, `Number.isInteger(body.id)`) — Apidog Response Validation already checks status and JSON schema against `responseId`.
 - **Only assert** business-specific values in `customScript`:
   - `200` / `201`: `Location` header (`/api/v1/.../${body.id}`), security headers (`x-content-type-options`, `x-frame-options`, `referrer-policy`, `content-security-policy`, `cache-control`), and seeded data/masking checks.
