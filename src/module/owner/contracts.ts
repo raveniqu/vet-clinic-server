@@ -141,7 +141,6 @@ export const GetOwnerIndividualResponseSchema = t.Object(
 		...ownerProfileCommonFields,
 		type: t.Literal("INDIVIDUAL"),
 		prefix: t.Union([t.Literal("MR"), t.Literal("MRS"), t.Literal("MS")]),
-		first_name: t.String(),
 		last_name: t.Nullable(t.String()),
 		tax_id: t.Nullable(t.String()),
 		date_of_birth: t.Nullable(t.String()),
