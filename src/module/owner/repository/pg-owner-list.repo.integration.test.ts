@@ -269,6 +269,71 @@ describe("PgOwnerReadRepository.listActive (Postgres integration)", () => {
 			expect(beyondRes._unsafeUnwrap()).toEqual({ totalItems: 2, items: [] })
 		})
 
+		test("finds incomplete emergency INDIVIDUAL owner by code, first_name, and phone_no with taxId null, address null, consents false/false, and accurate petCount, while skipping 13-digit taxId search", async () => {
+			const inserted = await pg.db
+				.insertInto("owners")
+				.values({
+					code: "OWN-202612-EM9999",
+					type: "INDIVIDUAL",
+					prefix: "MS",
+					first_name: "สายใจ",
+					last_name: null,
+					tax_id: null,
+					tax_id_hash: null,
+					date_of_birth: null,
+					gender: null,
+					phone_no: "0899998888",
+					email: null,
+					line_id: null,
+					acquisition_channel: "WALK_IN",
+				})
+				.returning("id")
+				.executeTakeFirstOrThrow()
+			const emergencyOwnerId = Number(inserted.id)
+
+			const speciesRow = await pg.db.insertInto("pet_species").values({ code: "DOG", group: "CANINE", is_custom: false }).returning("id").executeTakeFirstOrThrow()
+			await pg.db
+				.insertInto("pets")
+				.values({
+					owner_id: emergencyOwnerId,
+					code: "PET-202612-EM0001",
+					name: "โบ้",
+					species_id: Number(speciesRow.id),
+					sex: "UNKNOWN",
+					reproductive_status: "UNKNOWN",
+					temperament: "DOCILE",
+					status: "ACTIVE",
+					is_estimated_date_of_birth: false,
+				})
+				.execute()
+
+			const repo = new PgOwnerReadRepository(roDb)
+			for (const term of ["OWN-202612-EM9999", "สายใจ", "0899998888"]) {
+				const found = await repo.listActive(makeCtx(), makeFilter({ search: term }))
+				const page = found._unsafeUnwrap()
+				expect(page.totalItems).toBe(1)
+				expect(page.items[0]).toMatchObject({
+					id: emergencyOwnerId,
+					type: "INDIVIDUAL",
+					lastName: null,
+					taxId: null,
+					address: null,
+					consents: { privacyPolicy: false, appointment: false },
+					petCount: 1,
+				})
+			}
+
+			const taxHash = cipher.hash("1234567890123")._unsafeUnwrap()
+			const byTaxId = await repo.listActive(
+				makeCtx(),
+				makeFilter({
+					search: "1234567890123",
+					taxIdSearch: { plain: "1234567890123", hash: taxHash },
+				})
+			)
+			expect(byTaxId._unsafeUnwrap().totalItems).toBe(0)
+		})
+
 		test("filters by type, acquisitionChannel, createdFrom/createdTo, partial ILIKE with escaped wildcards, and 13-digit INDIVIDUAL + JURISTIC tax_id", async () => {
 			const regEarly = createRegisterService("2026-11-01T00:00:00.000Z")
 			const idInd = (

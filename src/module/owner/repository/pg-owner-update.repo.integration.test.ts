@@ -187,6 +187,10 @@ describe("PgOwnerRepository update & UpdateOwnerService (Postgres integration)",
 				const indProfile = await services.read.findActiveById(ctx, indId)
 				expect(indProfile.isOk()).toBe(true)
 				if (indProfile.isOk() && indProfile.value !== null && indProfile.value.type === "INDIVIDUAL") {
+					expect(indProfile.value.taxId).not.toBeNull()
+					if (indProfile.value.taxId === null) {
+						return
+					}
 					const decrypted = cipher.decrypt(indProfile.value.taxId)
 					expect(decrypted.isOk() && decrypted.value).toBe("1234567890123")
 					expect(indProfile.value.dateOfBirth).toBe("1992-02-29")
@@ -498,6 +502,81 @@ describe("PgOwnerRepository update & UpdateOwnerService (Postgres integration)",
 				expect(afterConsentOwner.updated_at.getTime()).toBeGreaterThan(baseOwner.updated_at.getTime())
 				expect(afterConsentRows).toHaveLength(3)
 				expect(afterConsentRows.slice(2).map((r) => ({ type: r.type, isGranted: r.is_granted }))).toEqual([{ type: "APPOINTMENT", isGranted: true }])
+			})
+
+			test("completes emergency INDIVIDUAL owner (tax_id NULL, 0 addresses, 0 consents) -> encrypts/hashes tax_id, inserts residential address, and appends both PRIVACY_POLICY (true) and APPOINTMENT (false) rows", async () => {
+				const services = createServices("2026-12-11T10:00:00.000Z")
+				const ctx = makeCtx()
+				const inserted = await pg.db
+					.insertInto("owners")
+					.values({
+						code: "OWN-202612-EM0077",
+						type: "INDIVIDUAL",
+						prefix: "MR",
+						first_name: "ฉุกเฉิน",
+						last_name: null,
+						tax_id: null,
+						tax_id_hash: null,
+						date_of_birth: null,
+						gender: null,
+						phone_no: "0890007777",
+						email: null,
+						line_id: null,
+						acquisition_channel: "WALK_IN",
+					})
+					.returning("id")
+					.executeTakeFirstOrThrow()
+				const ownerId = Number(inserted.id)
+
+				const updateRes = await services.update.execute(ctx, {
+					ownerId: ownerId,
+					type: "INDIVIDUAL",
+					prefix: "MR",
+					firstName: "ฉุกเฉิน",
+					lastName: "ใจดี",
+					taxId: "8627480061811",
+					dateOfBirth: "1990-05-15",
+					gender: "MALE",
+					phoneNo: "0890007777",
+					email: null,
+					lineId: null,
+					acquisitionChannel: "WALK_IN",
+					addresses: {
+						residential: {
+							isDefault: true,
+							addressLine: "12/34 ถนนพระราม 9",
+							subdistrict: "ห้วยขวาง",
+							district: "ห้วยขวาง",
+							province: "กรุงเทพมหานคร",
+							postalCode: "10310",
+						},
+						billing: null,
+					},
+					consents: {
+						privacyPolicy: true,
+						appointment: false,
+					},
+				})
+				expect(updateRes.isOk()).toBe(true)
+
+				const row = await pg.db.selectFrom("owners").selectAll().where("id", "=", String(ownerId)).executeTakeFirstOrThrow()
+				expect(row.last_name).toBe("ใจดี")
+				expect(row.tax_id).not.toBeNull()
+				expect(row.tax_id_hash).toBe(cipher.hash("8627480061811")._unsafeUnwrap())
+				if (row.tax_id !== null) {
+					expect(cipher.decrypt(row.tax_id)._unsafeUnwrap()).toBe("8627480061811")
+				}
+
+				const addrRows = await pg.db.selectFrom("owner_addresses").selectAll().where("owner_id", "=", String(ownerId)).execute()
+				expect(addrRows).toHaveLength(1)
+				expect(addrRows[0]?.type).toBe("RESIDENTIAL")
+				expect(addrRows[0]?.is_default).toBe(true)
+
+				const consentRows = await pg.db.selectFrom("owner_consents").select(["type", "is_granted"]).where("owner_id", "=", String(ownerId)).orderBy("type", "asc").execute()
+				expect(consentRows).toEqual([
+					{ type: "APPOINTMENT", is_granted: false },
+					{ type: "PRIVACY_POLICY", is_granted: true },
+				])
 			})
 		})
 
