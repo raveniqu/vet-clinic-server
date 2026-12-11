@@ -126,7 +126,6 @@ const ownerProfileCommonFields = {
 	id: t.Integer({ minimum: 1 }),
 	owner_code: t.String(),
 	first_name: t.String(),
-	tax_id: t.String(),
 	phone_no: t.String(),
 	email: t.Nullable(t.String()),
 	line_id: t.Nullable(t.String()),
@@ -142,7 +141,9 @@ export const GetOwnerIndividualResponseSchema = t.Object(
 		...ownerProfileCommonFields,
 		type: t.Literal("INDIVIDUAL"),
 		prefix: t.Union([t.Literal("MR"), t.Literal("MRS"), t.Literal("MS")]),
+		first_name: t.String(),
 		last_name: t.Nullable(t.String()),
+		tax_id: t.Nullable(t.String()),
 		date_of_birth: t.Nullable(t.String()),
 		gender: t.Nullable(t.Union([t.Literal("MALE"), t.Literal("FEMALE"), t.Literal("OTHER")])),
 	},
@@ -155,6 +156,7 @@ export const GetOwnerJuristicResponseSchema = t.Object(
 		type: t.Literal("JURISTIC"),
 		prefix: t.Union([t.Literal("COMMERCIAL"), t.Literal("NON_PROFIT"), t.Literal("OTHER")]),
 		last_name: t.Null(),
+		tax_id: t.String(),
 		date_of_birth: t.Null(),
 		gender: t.Null(),
 	},
@@ -198,7 +200,6 @@ const listOwnerItemCommonFields = {
 	phone_no: t.String(),
 	line_id: t.Nullable(t.String()),
 	email: t.Nullable(t.String()),
-	tax_id: t.String(),
 	acquisition_channel: AcquisitionChannelSchema,
 	created_at: t.String(),
 	address: t.Nullable(OwnerDefaultAddressSchema),
@@ -212,6 +213,7 @@ export const ListIndividualOwnerItemSchema = t.Object(
 		type: t.Literal("INDIVIDUAL"),
 		prefix: t.Union([t.Literal("MR"), t.Literal("MRS"), t.Literal("MS")]),
 		last_name: t.Nullable(t.String()),
+		tax_id: t.Nullable(t.String()),
 	},
 	{ additionalProperties: false }
 )
@@ -222,6 +224,7 @@ export const ListJuristicOwnerItemSchema = t.Object(
 		type: t.Literal("JURISTIC"),
 		prefix: t.Union([t.Literal("COMMERCIAL"), t.Literal("NON_PROFIT"), t.Literal("OTHER")]),
 		last_name: t.Null(),
+		tax_id: t.String(),
 	},
 	{ additionalProperties: false }
 )

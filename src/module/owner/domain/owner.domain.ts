@@ -72,7 +72,7 @@ export type OwnerDbSnapshot = {
 	readonly prefix: OwnerPrefix
 	readonly firstName: string
 	readonly lastName: string | null
-	readonly taxId: string
+	readonly taxId: string | null
 	readonly taxIdHash: string | null
 	readonly dateOfBirth: string | null
 	readonly gender: OwnerGender | null
@@ -412,7 +412,7 @@ export class RehydratedOwner {
 			if (incomingHash.isErr()) {
 				return err(incomingHash.error)
 			}
-			if (incomingHash.value !== this.snapshot.taxIdHash) {
+			if (this.snapshot.taxId === null || incomingHash.value !== this.snapshot.taxIdHash) {
 				const encrypted = taxIdCipher.encrypt(update.taxId)
 				if (encrypted.isErr()) {
 					return err(encrypted.error)

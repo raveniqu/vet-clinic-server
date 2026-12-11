@@ -83,6 +83,10 @@ export class ListOwnersService implements ListOwnersUseCase {
 		const maskedItems: OwnerListItemRecord[] = []
 		for (const item of pageResult.value.items) {
 			if (item.type === "INDIVIDUAL") {
+				if (item.taxId === null) {
+					maskedItems.push(item)
+					continue
+				}
 				const decrypted = this.taxIdCipher.decrypt(item.taxId)
 				if (decrypted.isErr()) {
 					return err(decrypted.error)

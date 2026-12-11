@@ -158,6 +158,10 @@ describe("PgOwnerReadRepository (Postgres integration)", () => {
 					expect(owner.prefix).toBe("MR")
 					expect(owner.firstName).toBe("เอกนิติ")
 					expect(owner.lastName).toBe("เลี้ยงหมา")
+					expect(owner.taxId).not.toBeNull()
+					if (owner.taxId === null) {
+						return
+					}
 					expect(owner.taxId.startsWith("v1:")).toBe(true)
 					expect(owner.dateOfBirth).toBe("1990-05-15")
 					expect(owner.gender).toBe("MALE")
@@ -233,6 +237,41 @@ describe("PgOwnerReadRepository (Postgres integration)", () => {
 						privacyPolicy: false,
 						appointment: false,
 					})
+				}
+			})
+
+			test("returns incomplete emergency INDIVIDUAL owner with taxId null, null addresses, and consents false/false", async () => {
+				const inserted = await pg.db
+					.insertInto("owners")
+					.values({
+						code: "OWN-202612-EM0010",
+						type: "INDIVIDUAL",
+						prefix: "MR",
+						first_name: "ฉุกเฉิน",
+						last_name: null,
+						tax_id: null,
+						tax_id_hash: null,
+						date_of_birth: null,
+						gender: null,
+						phone_no: "0812345678",
+						email: null,
+						line_id: null,
+						acquisition_channel: "WALK_IN",
+					})
+					.returning("id")
+					.executeTakeFirstOrThrow()
+
+				const repo = new PgOwnerReadRepository(roDb)
+				const result = await repo.findActiveById(makeCtx(), Number(inserted.id))
+
+				expect(result.isOk()).toBe(true)
+				if (result.isOk() && result.value !== null && result.value.type === "INDIVIDUAL") {
+					expect(result.value.taxId).toBeNull()
+					expect(result.value.lastName).toBeNull()
+					expect(result.value.dateOfBirth).toBeNull()
+					expect(result.value.gender).toBeNull()
+					expect(result.value.addresses).toEqual({ residential: null, billing: null })
+					expect(result.value.consents).toEqual({ privacyPolicy: false, appointment: false })
 				}
 			})
 

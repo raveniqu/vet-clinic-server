@@ -211,6 +211,37 @@ describe("UpdateOwnerService", () => {
 					expect(records).toHaveLength(0)
 				})
 			})
+
+			test("completes an emergency INDIVIDUAL owner snapshot (null taxId/address/consents) and appends both consent rows", async () => {
+				await withCapturedOwnerLogs(async (records) => {
+					const emergencySnapshot = {
+						...makeIndividualSnapshot(),
+						lastName: null,
+						taxId: null,
+						taxIdHash: null,
+						dateOfBirth: null,
+						gender: null,
+						addresses: { residential: null, billing: null },
+						consents: { privacyPolicy: null, appointment: null },
+					}
+					const { service, state } = createFakeDeps({ findActiveForUpdateResult: ok(emergencySnapshot) })
+					const ctx: RequestContext = { signal: new AbortController().signal }
+
+					const result = await service.execute(ctx, makeUpdateRequest())
+
+					expect(result.isOk()).toBe(true)
+					expect(state.uowRuns).toBe(1)
+					expect(state.committed).toBe(1)
+					expect(state.applyUpdateCalls).toBe(1)
+					expect(state.appliedPlan?.ownerColumns.taxId).toBe("enc:8627480061811")
+					expect(state.appliedPlan?.addresses.residential.kind).toBe("insert")
+					expect(state.appliedPlan?.consentsToAppend).toEqual([
+						{ type: "PRIVACY_POLICY", isGranted: true },
+						{ type: "APPOINTMENT", isGranted: false },
+					])
+					expect(records).toHaveLength(1)
+				})
+			})
 		})
 
 		describe("Unhappy cases", () => {
