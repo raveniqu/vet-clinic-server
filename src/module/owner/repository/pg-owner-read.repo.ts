@@ -461,6 +461,28 @@ export class PgOwnerReadRepository implements OwnerReadRepository {
 			}
 		}
 
+		const petCountsQuery = this.roDb
+			.selectFrom("pets")
+			.select(["owner_id", (eb) => eb.fn.countAll<string>().as("total")])
+			.where("owner_id", "in", ownerIdTexts)
+			.where("deleted_at", "is", null)
+			.groupBy("owner_id")
+			.execute({ signal: ctx.signal })
+
+		const petCountRowsResult = await ResultAsync.fromPromise(petCountsQuery, mapError)
+		if (petCountRowsResult.isErr()) {
+			return err(petCountRowsResult.error)
+		}
+
+		const petCountByOwnerId = new Map<string, number>()
+		for (const petCountRow of petCountRowsResult.value) {
+			const parsedCount = parseSafeNonNegativeInt8(petCountRow.total, "pets.count")
+			if (parsedCount.isErr()) {
+				return err(parsedCount.error)
+			}
+			petCountByOwnerId.set(petCountRow.owner_id, parsedCount.value)
+		}
+
 		const items: OwnerListItemRecord[] = []
 		for (const ownerRow of ownerRows) {
 			const parsedOwnerId = parseSafePositiveInt8(ownerRow.id, "owners.id")
@@ -489,6 +511,7 @@ export class PgOwnerReadRepository implements OwnerReadRepository {
 			const base = {
 				...mapOwnerBaseFields(ownerRow, parsedOwnerId.value, ownerRow.acquisition_channel, consents),
 				address: addressResult.value,
+				petCount: petCountByOwnerId.get(ownerRow.id) ?? 0,
 			}
 
 			if (ownerRow.type === "INDIVIDUAL") {

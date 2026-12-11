@@ -140,7 +140,7 @@ afterAll(async () => {
 })
 
 beforeEach(async () => {
-	await sql`TRUNCATE TABLE owner_consents, owner_addresses, owners, running_number_sequences RESTART IDENTITY CASCADE`.execute(pg.db)
+	await sql`TRUNCATE TABLE pets, pet_breeds, pet_species, owner_consents, owner_addresses, owners, running_number_sequences RESTART IDENTITY CASCADE`.execute(pg.db)
 })
 
 describe("PgOwnerReadRepository.listActive (Postgres integration)", () => {
@@ -366,6 +366,63 @@ describe("PgOwnerReadRepository.listActive (Postgres integration)", () => {
 			const res = await repo.listActive(makeCtx(), makeFilter({ search: "OWN-20250115" }))
 			expect(res.isOk()).toBe(true)
 			expect(res._unsafeUnwrap().items.map((i) => i.ownerCode)).toEqual(["OWN-20250115-0099"])
+		})
+
+		test("computes petCount for active and zero-pet owners across all pet statuses while excluding soft-deleted pets", async () => {
+			const reg = createRegisterService("2026-11-28T10:00:00.000Z")
+			const individualId = (
+				await reg.execute(
+					makeCtx(),
+					makeIndividualRequest({
+						firstName: "MultiPetOwner",
+						phoneNo: "0811111111",
+						email: "multi@example.com",
+						lineId: "multi.line",
+						taxId: "1111111111111",
+					})
+				)
+			)._unsafeUnwrap().id
+
+			const juristicId = (
+				await reg.execute(
+					makeCtx(),
+					makeJuristicRequest({
+						firstName: "ZeroPetOrg",
+						phoneNo: "0822222222",
+						email: "zero@example.com",
+						lineId: "zero.line",
+						taxId: "0215568005093",
+					})
+				)
+			)._unsafeUnwrap().id
+
+			const species = await pg.db.insertInto("pet_species").values({ code: "DOG", group: "CANINE", is_custom: false }).returning("id").executeTakeFirstOrThrow()
+
+			await pg.db
+				.insertInto("pets")
+				.values([
+					{ code: "PET-202611-AA0001", owner_id: String(individualId), name: "ActivePet", species_id: species.id, temperament: "DOCILE", status: "ACTIVE" },
+					{ code: "PET-202611-AA0002", owner_id: String(individualId), name: "DeceasedPet", species_id: species.id, temperament: "DOCILE", status: "DECEASED" },
+					{ code: "PET-202611-AA0003", owner_id: String(individualId), name: "TransferredPet", species_id: species.id, temperament: "DOCILE", status: "TRANSFERRED" },
+					{
+						code: "PET-202611-AA0004",
+						owner_id: String(individualId),
+						name: "DeletedPet",
+						species_id: species.id,
+						temperament: "DOCILE",
+						status: "ACTIVE",
+						deleted_at: new Date("2026-11-29T00:00:00.000Z"),
+					},
+				])
+				.execute()
+
+			const repo = new PgOwnerReadRepository(roDb)
+			const res = await repo.listActive(makeCtx(), makeFilter({ sort: "created_at:asc" }))
+			expect(res.isOk()).toBe(true)
+
+			const byId = new Map(res._unsafeUnwrap().items.map((item) => [item.id, item.petCount]))
+			expect(byId.get(individualId)).toBe(3)
+			expect(byId.get(juristicId)).toBe(0)
 		})
 	})
 
