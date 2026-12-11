@@ -80,6 +80,7 @@ type OwnerListItemBaseRecord = {
 	readonly createdAt: string
 	readonly address: OwnerListDefaultAddressRecord | null
 	readonly consents: OwnerProfileConsentsRecord
+	readonly petCount: number
 }
 
 export type IndividualOwnerListItemRecord = OwnerListItemBaseRecord & {

@@ -910,6 +910,7 @@ describe("GET /api/v1/owners", () => {
 						privacyPolicy: true,
 						appointment: false,
 					},
+					petCount: 2,
 				},
 				{
 					id: 2,
@@ -929,6 +930,7 @@ describe("GET /api/v1/owners", () => {
 						privacyPolicy: true,
 						appointment: false,
 					},
+					petCount: 0,
 				},
 			],
 		}
@@ -996,6 +998,7 @@ describe("GET /api/v1/owners", () => {
 							privacy_policy: true,
 							appointment: false,
 						},
+						pet_count: 2,
 					},
 					{
 						id: 2,
@@ -1015,6 +1018,7 @@ describe("GET /api/v1/owners", () => {
 							privacy_policy: true,
 							appointment: false,
 						},
+						pet_count: 0,
 					},
 				],
 			})

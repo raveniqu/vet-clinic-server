@@ -53,6 +53,7 @@ function makeIndividualItem(overrides?: Partial<IndividualOwnerListItemRecord>):
 			privacyPolicy: true,
 			appointment: false,
 		},
+		petCount: 2,
 		...overrides,
 	}
 }
@@ -76,6 +77,7 @@ function makeJuristicItem(overrides?: Partial<JuristicOwnerListItemRecord>): Jur
 			privacyPolicy: true,
 			appointment: false,
 		},
+		petCount: 0,
 		...overrides,
 	}
 }

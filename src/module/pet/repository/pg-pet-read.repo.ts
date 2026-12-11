@@ -76,16 +76,24 @@ function parseFiniteWeightKg(raw: string, fieldName: string): Result<number, Une
 	return ok(parsed)
 }
 
-function buildListFilterExpression(eb: ExpressionBuilder<DB, "pets">, filter: PetListFilter): ExpressionWrapper<DB, "pets", SqlBool> {
-	const conditions: ExpressionWrapper<DB, "pets", SqlBool>[] = [eb("pets.deleted_at", "is", null)]
+function buildListFilterExpression(eb: ExpressionBuilder<DB, "pets" | "owners">, filter: PetListFilter): ExpressionWrapper<DB, "pets" | "owners", SqlBool> {
+	const conditions: ExpressionWrapper<DB, "pets" | "owners", SqlBool>[] = [eb("pets.deleted_at", "is", null)]
 
 	if (filter.ownerId !== null) {
 		conditions.push(eb("pets.owner_id", "=", String(filter.ownerId)))
 	}
 
 	if (filter.search !== null) {
-		const pattern = `%${escapeIlikePattern(filter.search)}%`
-		conditions.push(eb.or([sql<boolean>`pets.name ILIKE ${pattern} ESCAPE '\\'`, sql<boolean>`pets.code ILIKE ${pattern} ESCAPE '\\'`]))
+		const escaped = escapeIlikePattern(filter.search)
+		const containsPattern = `%${escaped}%`
+		const prefixPattern = `${escaped}%`
+		conditions.push(
+			eb.or([
+				sql<boolean>`pets.name ILIKE ${containsPattern} ESCAPE '\\'`,
+				sql<boolean>`pets.code ILIKE ${containsPattern} ESCAPE '\\'`,
+				sql<boolean>`owners.phone_no ILIKE ${prefixPattern} ESCAPE '\\'`,
+			])
+		)
 	}
 
 	return eb.and(conditions)
@@ -107,6 +115,7 @@ export class PgPetReadRepository implements PetReadRepository {
 
 		const countQuery = this.roDb
 			.selectFrom("pets")
+			.innerJoin("owners", "owners.id", "pets.owner_id")
 			.select(sql<string>`count(*)`.as("total"))
 			.where((eb) => buildListFilterExpression(eb, filter))
 			.executeTakeFirst({ signal: ctx.signal })

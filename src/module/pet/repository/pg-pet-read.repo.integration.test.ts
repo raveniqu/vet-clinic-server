@@ -228,6 +228,121 @@ describe("PgPetReadRepository (integration)", () => {
 					expect(outOfRange.value.items).toEqual([])
 				}
 			})
+
+			test("searches pets by owner phone_no prefix while rejecting middle-digit matches and escaping LIKE wildcards", async () => {
+				const repo = new PgPetReadRepository(roDb)
+				const ownerTarget = await seedOwner({
+					code: "OWN-PHONE-1",
+					type: "INDIVIDUAL",
+					prefix: "MR",
+					firstName: "Somchai",
+					lastName: "PhoneOne",
+					phoneNo: "0911858344",
+					withResidentialAddress: false,
+				})
+				const ownerMiddleMatch = await seedOwner({
+					code: "OWN-PHONE-2",
+					type: "INDIVIDUAL",
+					prefix: "MS",
+					firstName: "Suda",
+					lastName: "MiddleDigits",
+					phoneNo: "0820911999",
+					withResidentialAddress: false,
+				})
+				const ownerWildcard = await seedOwner({
+					code: "OWN-PHONE-3",
+					type: "INDIVIDUAL",
+					prefix: "MR",
+					firstName: "Wild",
+					lastName: "Card",
+					phoneNo: "091_858344",
+					withResidentialAddress: false,
+				})
+				const dogSpecies = await seedSpecies("DOG", "CANINE")
+
+				const petA = await seedPet({ code: "PET-202612-AA0011", ownerId: ownerTarget, name: "Lucky", speciesId: dogSpecies, breedId: null })
+				const petB = await seedPet({ code: "PET-202612-AA0012", ownerId: ownerTarget, name: "Mochi", speciesId: dogSpecies, breedId: null })
+				await seedPet({
+					code: "PET-202612-AA0013",
+					ownerId: ownerTarget,
+					name: "DeletedPet",
+					speciesId: dogSpecies,
+					breedId: null,
+					deletedAt: new Date("2026-12-01T00:00:00.000Z"),
+				})
+				await seedPet({ code: "PET-202612-BB0014", ownerId: ownerMiddleMatch, name: "MiddleDog", speciesId: dogSpecies, breedId: null })
+				const petWildcard = await seedPet({ code: "PET-202612-CC0015", ownerId: ownerWildcard, name: "WildDog", speciesId: dogSpecies, breedId: null })
+
+				// Full phone match
+				const fullPhoneRes = await repo.listActive(makeCtx(), {
+					page: 1,
+					limit: 20,
+					search: "0911858344",
+					ownerId: null,
+					sort: "id:asc",
+				})
+				expect(fullPhoneRes.isOk()).toBe(true)
+				if (fullPhoneRes.isOk()) {
+					expect(fullPhoneRes.value.totalItems).toBe(2)
+					expect(fullPhoneRes.value.items.map((item) => item.id)).toEqual([petA, petB])
+				}
+
+				// Prefix match excludes ownerMiddleMatch (0820911999)
+				const prefixRes = await repo.listActive(makeCtx(), {
+					page: 1,
+					limit: 20,
+					search: "0911",
+					ownerId: null,
+					sort: "id:asc",
+				})
+				expect(prefixRes.isOk()).toBe(true)
+				if (prefixRes.isOk()) {
+					expect(prefixRes.value.totalItems).toBe(2)
+					expect(prefixRes.value.items.map((item) => item.id)).toEqual([petA, petB])
+				}
+
+				// Middle digits only must NOT match
+				const middleRes = await repo.listActive(makeCtx(), {
+					page: 1,
+					limit: 20,
+					search: "858344",
+					ownerId: null,
+					sort: "id:desc",
+				})
+				expect(middleRes.isOk()).toBe(true)
+				if (middleRes.isOk()) {
+					expect(middleRes.value.totalItems).toBe(0)
+					expect(middleRes.value.items).toEqual([])
+				}
+
+				// Escaped wildcard '_' in phone prefix matches literal '091_858344', not '0911858344'
+				const wildcardRes = await repo.listActive(makeCtx(), {
+					page: 1,
+					limit: 20,
+					search: "091_",
+					ownerId: null,
+					sort: "id:asc",
+				})
+				expect(wildcardRes.isOk()).toBe(true)
+				if (wildcardRes.isOk()) {
+					expect(wildcardRes.value.totalItems).toBe(1)
+					expect(wildcardRes.value.items.map((item) => item.id)).toEqual([petWildcard])
+				}
+
+				// Combined search + ownerId filter composes via AND
+				const combinedRes = await repo.listActive(makeCtx(), {
+					page: 1,
+					limit: 20,
+					search: "0911",
+					ownerId: ownerMiddleMatch,
+					sort: "id:desc",
+				})
+				expect(combinedRes.isOk()).toBe(true)
+				if (combinedRes.isOk()) {
+					expect(combinedRes.value.totalItems).toBe(0)
+					expect(combinedRes.value.items).toEqual([])
+				}
+			})
 		})
 	})
 

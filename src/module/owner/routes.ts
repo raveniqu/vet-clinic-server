@@ -166,6 +166,7 @@ function toListOwnerItemResponse(item: OwnerListItemRecord): ListOwnerItem {
 						postal_code: item.address.postalCode,
 					},
 		consents: toConsentsResponse(item.consents),
+		pet_count: item.petCount,
 	}
 
 	if (item.type === "INDIVIDUAL") {

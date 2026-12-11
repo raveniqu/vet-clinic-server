@@ -203,6 +203,7 @@ const listOwnerItemCommonFields = {
 	created_at: t.String(),
 	address: t.Nullable(OwnerDefaultAddressSchema),
 	consents: OwnerConsentsResponseSchema,
+	pet_count: t.Integer({ minimum: 0 }),
 }
 
 export const ListIndividualOwnerItemSchema = t.Object(
