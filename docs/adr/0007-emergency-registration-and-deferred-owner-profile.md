@@ -23,7 +23,7 @@ Emergency pets require no `pets` DDL changes: `sex = 'UNKNOWN'`, `reproductive_s
 
 ## Consequences
 
-- Manual DEV DDL update on `owners` in DBeaver as `dev_user_rw` (per ADR-0001) is required before running `bun run db:types` during implementation.
+- Manual DEV DDL update on `owners` in DBeaver as `dev_user_rw` (per ADR-0001) is required before running `bun run db:types` during implementation. Tightening `uniq_owners_tax_id_hash_live` with `AND tax_id_hash IS NOT NULL` is partial-index B-tree hygiene (PostgreSQL unique indexes already treat `NULL`s as distinct by default); applying the updated predicate on an existing database requires `DROP INDEX uniq_owners_tax_id_hash_live;` before re-creating it, since `CREATE UNIQUE INDEX IF NOT EXISTS` otherwise keeps the old index predicate.
 - `GET /api/v1/owners` and `GET /api/v1/owners/{id}` must skip `tax_id` decryption/masking when `tax_id` is `NULL` on `INDIVIDUAL` owners, returning `tax_id: null`; `JURISTIC` owners keep non-null `tax_id`.
 - `PUT /api/v1/owners/{id}` must handle `taxId: null` / `taxIdHash: null` snapshots and record both initial `PRIVACY_POLICY` and `APPOINTMENT` consent rows when completing an owner with zero prior `owner_consents` rows.
 - Apidog (`Vet-Clinic`) requires updating `OwnerIndividualResponse` (nullable `tax_id` and nullable `addresses.residential`) and `OwnerListItem` (nullable `tax_id`), plus adding the new `POST /api/v1/emergency-registrations` endpoint spec, schemas, Cloud Mocks, and regression scenarios alongside emergency read/complete cases in existing owner/pet scenarios.

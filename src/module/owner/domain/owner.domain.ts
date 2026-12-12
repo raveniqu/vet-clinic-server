@@ -412,7 +412,7 @@ export class RehydratedOwner {
 			if (incomingHash.isErr()) {
 				return err(incomingHash.error)
 			}
-			if (this.snapshot.taxId === null || incomingHash.value !== this.snapshot.taxIdHash) {
+			if (incomingHash.value !== this.snapshot.taxIdHash) {
 				const encrypted = taxIdCipher.encrypt(update.taxId)
 				if (encrypted.isErr()) {
 					return err(encrypted.error)

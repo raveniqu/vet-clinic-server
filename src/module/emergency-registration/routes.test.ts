@@ -55,6 +55,9 @@ describe("POST /api/v1/emergency-registrations", () => {
 			expect(res.headers.get("location")).toBeNull()
 			expect(res.headers.get("x-content-type-options")).toBe("nosniff")
 			expect(res.headers.get("x-frame-options")).toBe("DENY")
+			expect(res.headers.get("referrer-policy")).toBe("no-referrer")
+			expect(res.headers.get("content-security-policy")).toBe("default-src 'none'; frame-ancestors 'none'")
+			expect(res.headers.get("cache-control")).toBe("no-store")
 			expect(await res.json()).toEqual({ owner_id: 42, pet_id: 99 })
 			expect(capturedReqs).toEqual([
 				{

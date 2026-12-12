@@ -5,6 +5,7 @@ import { type Clock, toBangkokDateParts } from "src/core/clock"
 import { type ConflictError, DomainValidationError, RequestAbortedError, type UnexpectedError } from "src/core/errors"
 import type { RandomLettersGenerator } from "src/core/random-letters"
 import type { RequestContext } from "src/core/request-context"
+import { formatRunningCode } from "src/core/running-number-sequence.repo"
 import type { UnitOfWork } from "src/core/unit-of-work"
 import { EmergencyRegistration, type EmergencyRegistrationInput } from "src/module/emergency-registration/domain/emergency-registration.domain"
 import type { EmergencyRegistrationUnitOfWorkRepos } from "src/module/emergency-registration/domain/emergency-registration.repo"
@@ -23,10 +24,6 @@ export interface RegisterEmergencyUseCase {
 }
 
 const logger = getLogger(["app", "emergency-registration"])
-
-function formatRunningCode(prefix: "OWN" | "PET", yearMonth: string, letters: string, sequenceNumber: number): string {
-	return `${prefix}-${yearMonth}-${letters}${String(sequenceNumber).padStart(4, "0")}`
-}
 
 export class RegisterEmergencyService implements RegisterEmergencyUseCase {
 	private readonly uow: UnitOfWork<EmergencyRegistrationUnitOfWorkRepos>

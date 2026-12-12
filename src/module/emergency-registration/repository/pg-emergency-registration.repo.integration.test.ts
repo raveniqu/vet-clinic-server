@@ -339,17 +339,70 @@ describe("PgEmergencyRegistrationRepository (integration)", () => {
 			// 4. GET /api/v1/pets & GET /api/v1/pets/:id
 			const listPetsRes = await app.handle(new Request("http://localhost/api/v1/pets"))
 			expect(listPetsRes.status).toBe(200)
-			const listPetsBody = (await listPetsRes.json()) as { data: Array<{ id: number }> }
+			const listPetsBody = (await listPetsRes.json()) as { data: Array<{ id: number; owner: { last_name: string | null } }> }
 			expect(listPetsBody.data).toHaveLength(1)
 			expect(listPetsBody.data[0]?.id).toBe(pet_id)
+			expect(listPetsBody.data[0]?.owner.last_name).toBeNull()
 
 			const getPetRes = await app.handle(new Request(`http://localhost/api/v1/pets/${pet_id}`))
 			expect(getPetRes.status).toBe(200)
-			const getPetBody = (await getPetRes.json()) as { temperament: string; sex: string; reproductive_status: string; status: string }
+			const getPetBody = (await getPetRes.json()) as {
+				temperament: string
+				sex: string
+				reproductive_status: string
+				status: string
+				owner: { last_name: string | null; residential_address: unknown }
+			}
 			expect(getPetBody.temperament).toBe("DOCILE")
 			expect(getPetBody.sex).toBe("UNKNOWN")
 			expect(getPetBody.reproductive_status).toBe("UNKNOWN")
 			expect(getPetBody.status).toBe("ACTIVE")
+			expect(getPetBody.owner.last_name).toBeNull()
+			expect(getPetBody.owner.residential_address).toBeNull()
+
+			// 4b. PUT /api/v1/pets/:id & POST /api/v1/pets/:id/weights (Story 16 clinical enrichment)
+			const updatePetRes = await app.handle(
+				new Request(`http://localhost/api/v1/pets/${pet_id}`, {
+					method: "PUT",
+					headers: { "content-type": "application/json" },
+					body: JSON.stringify({
+						owner_id: owner_id,
+						name: "มะลิอัปเดต",
+						species_id: speciesId,
+						sex: "FEMALE",
+						reproductive_status: "NEUTERED",
+						date_of_birth: "2024-01-15",
+						is_estimated_date_of_birth: false,
+						color: "ขาว",
+						temperament: "NERVOUS",
+					}),
+				})
+			)
+			expect(updatePetRes.status).toBe(204)
+
+			const recordWeightRes = await app.handle(
+				new Request(`http://localhost/api/v1/pets/${pet_id}/weights`, {
+					method: "POST",
+					headers: { "content-type": "application/json" },
+					body: JSON.stringify({ new_weight_kg: 4.25 }),
+				})
+			)
+			expect(recordWeightRes.status).toBe(201)
+			const recordWeightBody = (await recordWeightRes.json()) as { id: number }
+			expect(recordWeightBody.id).toBeGreaterThanOrEqual(1)
+
+			const getUpdatedPetRes = await app.handle(new Request(`http://localhost/api/v1/pets/${pet_id}`))
+			expect(getUpdatedPetRes.status).toBe(200)
+			const getUpdatedPetBody = (await getUpdatedPetRes.json()) as {
+				pet_name: string
+				sex: string
+				temperament: string
+				latest_weight_kg: number | null
+			}
+			expect(getUpdatedPetBody.pet_name).toBe("มะลิอัปเดต")
+			expect(getUpdatedPetBody.sex).toBe("FEMALE")
+			expect(getUpdatedPetBody.temperament).toBe("NERVOUS")
+			expect(getUpdatedPetBody.latest_weight_kg).toBe(4.25)
 
 			// 5. POST /api/v1/pets (second pet for same emergency owner)
 			const addPetRes = await app.handle(
