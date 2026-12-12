@@ -151,7 +151,6 @@ function toListOwnerItemResponse(item: OwnerListItemRecord): ListOwnerItem {
 		phone_no: item.phoneNo,
 		line_id: item.lineId,
 		email: item.email,
-		tax_id: item.taxId,
 		acquisition_channel: item.acquisitionChannel,
 		created_at: item.createdAt,
 		address:
@@ -175,6 +174,7 @@ function toListOwnerItemResponse(item: OwnerListItemRecord): ListOwnerItem {
 			type: "INDIVIDUAL",
 			prefix: item.prefix,
 			last_name: item.lastName,
+			tax_id: item.taxId,
 		}
 	}
 
@@ -183,6 +183,7 @@ function toListOwnerItemResponse(item: OwnerListItemRecord): ListOwnerItem {
 		type: "JURISTIC",
 		prefix: item.prefix,
 		last_name: null,
+		tax_id: item.taxId,
 	}
 }
 
@@ -218,7 +219,6 @@ function toGetOwnerResponse(owner: GetOwnerByIdResult): GetOwnerResponse {
 		id: owner.id,
 		owner_code: owner.ownerCode,
 		first_name: owner.firstName,
-		tax_id: owner.taxId,
 		phone_no: owner.phoneNo,
 		email: owner.email,
 		line_id: owner.lineId,
@@ -238,6 +238,7 @@ function toGetOwnerResponse(owner: GetOwnerByIdResult): GetOwnerResponse {
 			type: "INDIVIDUAL",
 			prefix: owner.prefix,
 			last_name: owner.lastName,
+			tax_id: owner.taxId,
 			date_of_birth: owner.dateOfBirth,
 			gender: owner.gender,
 		}
@@ -248,6 +249,7 @@ function toGetOwnerResponse(owner: GetOwnerByIdResult): GetOwnerResponse {
 		type: "JURISTIC",
 		prefix: owner.prefix,
 		last_name: null,
+		tax_id: owner.taxId,
 		date_of_birth: null,
 		gender: null,
 	}

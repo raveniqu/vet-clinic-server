@@ -72,7 +72,7 @@ export type OwnerDbSnapshot = {
 	readonly prefix: OwnerPrefix
 	readonly firstName: string
 	readonly lastName: string | null
-	readonly taxId: string
+	readonly taxId: string | null
 	readonly taxIdHash: string | null
 	readonly dateOfBirth: string | null
 	readonly gender: OwnerGender | null

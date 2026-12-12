@@ -12,6 +12,7 @@
 - Create leaf schemas first and reference them in parent schemas/endpoints via `$ref: "#/definitions/<schemaId>"` with `additionalProperties: false` on object schemas.
 - Bind existing project error response components (`400`, `401`, `403`, `404`, `409`, `422`, `500`) in both `responses` (`referencedResponseId`) and `commonResponseStatus`.
 - Use realistic Thai clinic data in `responseExamples` (e.g. `สุนัข`, `แมว`, `พันธุ์ผสม/พันธุ์ไทย`, Thai owner/pet names).
+- Paginated `GET` list endpoints should include 4 `200` `responseExamples` (mirroring `GET /api/v1/owners`): `Default List`, `Middle Page (has_prev: true, has_next: true)`, `Last Page (has_prev: true, has_next: false)`, and `Empty Search / Filter Result`.
 
 ## 3. Frontend Cloud Mock Trigger Conventions
 

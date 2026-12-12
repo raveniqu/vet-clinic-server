@@ -53,7 +53,7 @@ export interface Owners {
   line_id: string | null;
   phone_no: string;
   prefix: string;
-  tax_id: string;
+  tax_id: string | null;
   tax_id_hash: string | null;
   type: string;
   updated_at: Generated<Timestamp>;

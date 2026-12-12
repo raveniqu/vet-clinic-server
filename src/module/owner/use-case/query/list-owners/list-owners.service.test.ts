@@ -150,6 +150,26 @@ describe("ListOwnersService", () => {
 				expect(state.seenCtx).toEqual([ctx])
 			})
 
+			test("skips decrypt and masking for incomplete INDIVIDUAL owner with null taxId", async () => {
+				const incomplete = makeIndividualItem({
+					lastName: null,
+					taxId: null,
+					address: null,
+					consents: { privacyPolicy: false, appointment: false },
+				})
+				const { service, state } = createFakeDeps({
+					listResult: ok({ totalItems: 1, items: [incomplete] }),
+				})
+
+				const result = await service.execute({ signal: new AbortController().signal }, makeRequest())
+
+				expect(result.isOk()).toBe(true)
+				if (result.isOk()) {
+					expect(result.value.items).toEqual([incomplete])
+				}
+				expect(state.decryptCalls).toBe(0)
+			})
+
 			test("computes HMAC hash when search is an exact 13-digit string and skips hash otherwise", async () => {
 				const { service, state } = createFakeDeps({ listResult: ok({ totalItems: 0, items: [] }) })
 
