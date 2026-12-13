@@ -116,6 +116,24 @@ describe("OwnerConsents", () => {
 					])
 				}
 			})
+
+			test("appends both PRIVACY_POLICY and APPOINTMENT (false) when existing consent state is null/null", () => {
+				const consents = OwnerConsents.createInitial({
+					privacyPolicy: true,
+					appointment: false,
+				})
+				expect(consents.isOk()).toBe(true)
+				if (consents.isOk()) {
+					const diff = consents.value.diffFrom({
+						privacyPolicy: null,
+						appointment: null,
+					})
+					expect(diff).toEqual([
+						{ type: "PRIVACY_POLICY", isGranted: true },
+						{ type: "APPOINTMENT", isGranted: false },
+					])
+				}
+			})
 		})
 	})
 })

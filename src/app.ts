@@ -1,5 +1,6 @@
 import { Elysia } from "elysia"
 
+import type { EmergencyRegistrationRoutes } from "src/module/emergency-registration"
 import type { OwnerRoutes } from "src/module/owner"
 import type { PetRoutes } from "src/module/pet"
 import type { AppEnvConfig } from "src/shared/config/env"
@@ -14,6 +15,7 @@ type CreateAppDeps = {
 	readonly corsOrigins: string[]
 	readonly ownerRoutes?: OwnerRoutes
 	readonly petRoutes?: PetRoutes
+	readonly emergencyRegistrationRoutes?: EmergencyRegistrationRoutes
 }
 
 export function createApp(deps: CreateAppDeps) {
@@ -25,5 +27,6 @@ export function createApp(deps: CreateAppDeps) {
 		.use(newHealthPlugin())
 
 	const withOwner = deps.ownerRoutes !== undefined ? base.use(deps.ownerRoutes) : base
-	return deps.petRoutes !== undefined ? withOwner.use(deps.petRoutes) : withOwner
+	const withPet = deps.petRoutes !== undefined ? withOwner.use(deps.petRoutes) : withOwner
+	return deps.emergencyRegistrationRoutes !== undefined ? withPet.use(deps.emergencyRegistrationRoutes) : withPet
 }

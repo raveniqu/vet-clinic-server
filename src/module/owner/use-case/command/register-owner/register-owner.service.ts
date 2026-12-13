@@ -5,6 +5,7 @@ import { type Clock, toBangkokDateParts } from "src/core/clock"
 import { type ConflictError, type DomainValidationError, RequestAbortedError, type UnexpectedError } from "src/core/errors"
 import type { RandomLettersGenerator } from "src/core/random-letters"
 import type { RequestContext } from "src/core/request-context"
+import { formatRunningCode } from "src/core/running-number-sequence.repo"
 import type { UnitOfWork } from "src/core/unit-of-work"
 import { Owner } from "src/module/owner/domain/owner.domain"
 import type { OwnerUnitOfWorkRepos } from "src/module/owner/domain/owner.repo"
@@ -30,10 +31,6 @@ export interface RegisterOwnerUseCase {
 }
 
 const logger = getLogger(["app", "owner"])
-
-function formatOwnerCode(yearMonth: string, letters: string, sequenceNumber: number): string {
-	return `OWN-${yearMonth}-${letters}${String(sequenceNumber).padStart(4, "0")}`
-}
 
 export class RegisterOwnerService implements RegisterOwnerUseCase {
 	private readonly uow: UnitOfWork<OwnerUnitOfWorkRepos>
@@ -68,7 +65,7 @@ export class RegisterOwnerService implements RegisterOwnerUseCase {
 				return err(seqResult.error)
 			}
 
-			const ownerCode = formatOwnerCode(dateParts.yearMonth, this.randomLetters.nextTwoLetters(), seqResult.value)
+			const ownerCode = formatRunningCode("OWN", dateParts.yearMonth, this.randomLetters.nextTwoLetters(), seqResult.value)
 			const createResult = await repos.owners.create(ctx, ownerResult.value, ownerCode)
 			if (createResult.isErr()) {
 				return err(createResult.error)

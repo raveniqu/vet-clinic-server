@@ -42,6 +42,9 @@ export class GetOwnerByIdService implements GetOwnerByIdUseCase {
 		}
 
 		if (owner.type === "INDIVIDUAL") {
+			if (owner.taxId === null) {
+				return ok(owner)
+			}
 			const decrypted = this.taxIdCipher.decrypt(owner.taxId)
 			if (decrypted.isErr()) {
 				return err(decrypted.error)

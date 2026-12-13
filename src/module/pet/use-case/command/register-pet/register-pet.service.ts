@@ -5,6 +5,7 @@ import { type Clock, toBangkokDateParts } from "src/core/clock"
 import { type ConflictError, DomainValidationError, RequestAbortedError, type UnexpectedError } from "src/core/errors"
 import type { RandomLettersGenerator } from "src/core/random-letters"
 import type { RequestContext } from "src/core/request-context"
+import { formatRunningCode } from "src/core/running-number-sequence.repo"
 import type { UnitOfWork } from "src/core/unit-of-work"
 import { Pet, type RegisterPetInput } from "src/module/pet/domain/pet.domain"
 import type { PetWriteUnitOfWorkRepos } from "src/module/pet/domain/pet.repo"
@@ -22,10 +23,6 @@ export interface RegisterPetUseCase {
 }
 
 const logger = getLogger(["app", "pet"])
-
-function formatPetCode(yearMonth: string, letters: string, sequenceNumber: number): string {
-	return `PET-${yearMonth}-${letters}${String(sequenceNumber).padStart(4, "0")}`
-}
 
 export class RegisterPetService implements RegisterPetUseCase {
 	private readonly uow: UnitOfWork<PetWriteUnitOfWorkRepos>
@@ -74,7 +71,7 @@ export class RegisterPetService implements RegisterPetUseCase {
 				return err(seqResult.error)
 			}
 
-			const petCode = formatPetCode(dateParts.yearMonth, this.randomLetters.nextTwoLetters(), seqResult.value)
+			const petCode = formatRunningCode("PET", dateParts.yearMonth, this.randomLetters.nextTwoLetters(), seqResult.value)
 			const createResult = await repos.pets.create(ctx, petResult.value, petCode)
 			if (createResult.isErr()) {
 				return err(createResult.error)

@@ -9,7 +9,10 @@ export type InitialOwnerConsentsInput = {
 	readonly appointment: boolean
 }
 
-export type OwnerConsentState = InitialOwnerConsentsInput
+export type OwnerConsentState = {
+	readonly privacyPolicy: boolean | null
+	readonly appointment: boolean | null
+}
 
 export type OwnerConsentRecord = {
 	readonly type: OwnerConsentType

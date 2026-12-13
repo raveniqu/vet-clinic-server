@@ -739,6 +739,40 @@ describe("GET /api/v1/owners/:id", () => {
 			})
 		})
 
+		test("returns 200 OK for incomplete INDIVIDUAL owner with tax_id null, addresses.residential null, and consents false/false", async () => {
+			const base = makeIndividualResult()
+			if (base.type !== "INDIVIDUAL") {
+				return
+			}
+			const incomplete: GetOwnerByIdResult = {
+				...base,
+				lastName: null,
+				taxId: null,
+				dateOfBirth: null,
+				gender: null,
+				addresses: { residential: null, billing: null },
+				consents: { privacyPolicy: false, appointment: false },
+			}
+			const app = createGetOwnerFakeApp({
+				async execute() {
+					return ok(incomplete)
+				},
+			})
+
+			const response = await getOwner(app, "1")
+
+			expect(response.status).toBe(200)
+			expect(await response.json()).toMatchObject({
+				type: "INDIVIDUAL",
+				tax_id: null,
+				last_name: null,
+				date_of_birth: null,
+				gender: null,
+				addresses: { residential: null, billing: null },
+				consents: { privacy_policy: false, appointment: false },
+			})
+		})
+
 		test("accepts Number.MAX_SAFE_INTEGER as valid canonical owner id", async () => {
 			const capturedIds: number[] = []
 			const app = createGetOwnerFakeApp({
@@ -1033,6 +1067,50 @@ describe("GET /api/v1/owners", () => {
 				expect("updated_at" in firstItem).toBe(false)
 				expect("is_default" in firstItem.address).toBe(false)
 			}
+		})
+
+		test("returns 200 OK with incomplete INDIVIDUAL owner (tax_id null, address null, consents false/false) alongside JURISTIC non-null tax_id", async () => {
+			const baseList = makeListResult()
+			const first = baseList.items[0]
+			const second = baseList.items[1]
+			expect(first).toBeDefined()
+			expect(second).toBeDefined()
+			if (first === undefined || first.type !== "INDIVIDUAL" || second === undefined) {
+				return
+			}
+			const incompleteIndividual: ListOwnersResult["items"][number] = {
+				...first,
+				lastName: null,
+				taxId: null,
+				address: null,
+				consents: { privacyPolicy: false, appointment: false },
+				petCount: 1,
+			}
+			const app = createListOwnersFakeApp({
+				async execute() {
+					return ok({
+						...baseList,
+						items: [incompleteIndividual, second],
+					})
+				},
+			})
+
+			const response = await listOwners(app, "")
+
+			expect(response.status).toBe(200)
+			const json = (await response.json()) as { data: unknown[] }
+			expect(json.data[0]).toMatchObject({
+				type: "INDIVIDUAL",
+				last_name: null,
+				tax_id: null,
+				address: null,
+				consents: { privacy_policy: false, appointment: false },
+				pet_count: 1,
+			})
+			expect(json.data[1]).toMatchObject({
+				type: "JURISTIC",
+				tax_id: "0105542073726",
+			})
 		})
 
 		test("forwards trimmed search, filters, RFC 3339 dates, and treats blank search as null", async () => {

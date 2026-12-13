@@ -540,6 +540,51 @@ describe("Owner", () => {
 					}
 				}
 			})
+
+			test("completes emergency INDIVIDUAL snapshot (null taxId/address/consents) with full profile, residential address, and both consent rows", () => {
+				const { cipher, calls } = createFakeCipher()
+				const input = makeValidIndividualInput()
+				const validated = Owner.validateUpdate(input, TODAY_BANGKOK_ISO)
+				expect(validated.isOk()).toBe(true)
+				if (validated.isOk()) {
+					const emergencySnapshot = {
+						...makeIndividualSnapshot(),
+						lastName: null,
+						taxId: null,
+						taxIdHash: null,
+						dateOfBirth: null,
+						gender: null,
+						addresses: {
+							residential: null,
+							billing: null,
+						},
+						consents: {
+							privacyPolicy: null,
+							appointment: null,
+						},
+					}
+					const plan = Owner.fromOwnerDb(emergencySnapshot).planUpdate(validated.value, cipher)
+					expect(plan.isOk()).toBe(true)
+					if (plan.isOk()) {
+						expect(plan.value.hasChanges).toBe(true)
+						expect(plan.value.touchOwnerUpdatedAt).toBe(true)
+						expect(plan.value.ownerColumns).toEqual({
+							lastName: "เลี้ยงหมา",
+							dateOfBirth: "1990-05-15",
+							gender: "MALE",
+							taxId: "enc:8627480061811",
+							taxIdHash: "hash:8627480061811".padEnd(64, "0"),
+						})
+						expect(plan.value.addresses.residential.kind).toBe("insert")
+						expect(plan.value.consentsToAppend).toEqual([
+							{ type: "PRIVACY_POLICY", isGranted: true },
+							{ type: "APPOINTMENT", isGranted: false },
+						])
+					}
+					expect(calls.hash).toEqual(["8627480061811"])
+					expect(calls.encrypt).toEqual(["8627480061811"])
+				}
+			})
 		})
 
 		describe("Unhappy cases", () => {

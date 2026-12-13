@@ -18,7 +18,7 @@ CREATE TABLE owners (
     last_name VARCHAR(100),
 
     -- Identification
-    tax_id TEXT NOT NULL,
+    tax_id TEXT,
     tax_id_hash TEXT,
     date_of_birth DATE,
     gender VARCHAR(50),
@@ -50,6 +50,6 @@ CREATE TABLE owners (
     CONSTRAINT chk_owners_acquisition_channel CHECK (
         acquisition_channel IN ('WALK_IN', 'LINE_OA', 'WEB_PORTAL', 'REFERRAL', 'SOCIAL_MEDIA', 'CAMPAIGN')
     ),
-    CONSTRAINT chk_owners_individual_fields CHECK (type <> 'INDIVIDUAL' OR (prefix IN ('MR', 'MS', 'MRS') AND tax_id_hash IS NOT NULL)),
-    CONSTRAINT chk_owners_juristic_fields CHECK (type <> 'JURISTIC' OR (prefix IN ('COMMERCIAL', 'NON_PROFIT', 'OTHER') AND last_name IS NULL AND tax_id_hash IS NULL AND date_of_birth IS NULL AND gender IS NULL))
+    CONSTRAINT chk_owners_individual_fields CHECK (type <> 'INDIVIDUAL' OR (prefix IN ('MR', 'MS', 'MRS') AND ((tax_id IS NULL AND tax_id_hash IS NULL) OR (tax_id IS NOT NULL AND tax_id_hash IS NOT NULL)))),
+    CONSTRAINT chk_owners_juristic_fields CHECK (type <> 'JURISTIC' OR (prefix IN ('COMMERCIAL', 'NON_PROFIT', 'OTHER') AND tax_id IS NOT NULL AND last_name IS NULL AND tax_id_hash IS NULL AND date_of_birth IS NULL AND gender IS NULL))
 );

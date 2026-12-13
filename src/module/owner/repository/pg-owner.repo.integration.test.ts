@@ -171,6 +171,10 @@ describe("PgOwnerRepository & PgRunningNumberSequenceRepository (Postgres integr
 				expect(row.date_of_birth).toBeInstanceOf(Date)
 				expect(row.date_of_birth?.toISOString().slice(0, 10)).toBe("1990-05-15")
 
+				expect(row.tax_id).not.toBeNull()
+				if (row.tax_id === null) {
+					return
+				}
 				expect(row.tax_id).not.toBe("8627480061811")
 				expect(row.tax_id.startsWith("v1:")).toBe(true)
 				const decrypted = cipher.decrypt(row.tax_id)
@@ -965,6 +969,118 @@ describe("PgOwnerRepository.softDeleteActive (Postgres integration)", () => {
 				await sql`DROP TRIGGER IF EXISTS trg_fail_owners_update ON owners;`.execute(pg.db)
 				await sql`DROP FUNCTION IF EXISTS fail_owners_update();`.execute(pg.db)
 			}
+		})
+	})
+
+	describe("owners table CHECK constraints", () => {
+		describe("Happy cases", () => {
+			test("allows multiple INDIVIDUAL rows with NULL tax_id and NULL tax_id_hash", async () => {
+				await pg.db
+					.insertInto("owners")
+					.values([
+						{
+							code: "OWN-202612-EM0001",
+							type: "INDIVIDUAL",
+							prefix: "MR",
+							first_name: "สมชาย",
+							last_name: null,
+							tax_id: null,
+							tax_id_hash: null,
+							date_of_birth: null,
+							gender: null,
+							phone_no: "0811110001",
+							email: null,
+							line_id: null,
+							acquisition_channel: "WALK_IN",
+						},
+						{
+							code: "OWN-202612-EM0002",
+							type: "INDIVIDUAL",
+							prefix: "MS",
+							first_name: "สมหญิง",
+							last_name: null,
+							tax_id: null,
+							tax_id_hash: null,
+							date_of_birth: null,
+							gender: null,
+							phone_no: "0811110002",
+							email: null,
+							line_id: null,
+							acquisition_channel: "WALK_IN",
+						},
+					])
+					.execute()
+
+				const rows = await pg.db.selectFrom("owners").select(["code", "tax_id", "tax_id_hash"]).orderBy("code", "asc").execute()
+				expect(rows).toEqual([
+					{ code: "OWN-202612-EM0001", tax_id: null, tax_id_hash: null },
+					{ code: "OWN-202612-EM0002", tax_id: null, tax_id_hash: null },
+				])
+			})
+		})
+
+		describe("Unhappy cases", () => {
+			test("rejects mismatched INDIVIDUAL tax_id/tax_id_hash pair and NULL JURISTIC tax_id with 23514", async () => {
+				let err1Code: string | undefined
+				try {
+					await pg.db
+						.insertInto("owners")
+						.values({
+							code: "OWN-202612-CHK001",
+							type: "INDIVIDUAL",
+							prefix: "MR",
+							first_name: "สมชาย",
+							tax_id: "v1:enc",
+							tax_id_hash: null,
+							phone_no: "0811110003",
+							acquisition_channel: "WALK_IN",
+						})
+						.execute()
+				} catch (e) {
+					err1Code = (e as { code?: string }).code
+				}
+				expect(err1Code).toBe("23514")
+
+				let err2Code: string | undefined
+				try {
+					await pg.db
+						.insertInto("owners")
+						.values({
+							code: "OWN-202612-CHK002",
+							type: "INDIVIDUAL",
+							prefix: "MR",
+							first_name: "สมชาย",
+							tax_id: null,
+							tax_id_hash: "ab".repeat(32),
+							phone_no: "0811110004",
+							acquisition_channel: "WALK_IN",
+						})
+						.execute()
+				} catch (e) {
+					err2Code = (e as { code?: string }).code
+				}
+				expect(err2Code).toBe("23514")
+
+				let err3Code: string | undefined
+				try {
+					await pg.db
+						.insertInto("owners")
+						.values({
+							code: "OWN-202612-CHK003",
+							type: "JURISTIC",
+							prefix: "COMMERCIAL",
+							first_name: "บริษัท ทดสอบ จำกัด",
+							tax_id: null,
+							tax_id_hash: null,
+							phone_no: "0811110005",
+							acquisition_channel: "WALK_IN",
+						})
+						.execute()
+				} catch (e) {
+					err3Code = (e as { code?: string }).code
+				}
+				expect(err3Code).toBe("23514")
+			})
 		})
 	})
 })

@@ -9,10 +9,10 @@ CREATE UNIQUE INDEX IF NOT EXISTS uniq_owners_code_live
     ON owners (code)
     WHERE deleted_at IS NULL;
 
--- Unique 13-digit National ID blind index hash for active individual owners
+-- Unique 13-digit National ID blind index hash for active individual owners (NULL omitted for emergency registrations)
 CREATE UNIQUE INDEX IF NOT EXISTS uniq_owners_tax_id_hash_live
     ON owners (tax_id_hash)
-    WHERE deleted_at IS NULL;
+    WHERE deleted_at IS NULL AND tax_id_hash IS NOT NULL;
 
 -- Unique 13-digit Tax ID for active juristic owners
 CREATE UNIQUE INDEX IF NOT EXISTS uniq_owners_tax_id_juristic_live

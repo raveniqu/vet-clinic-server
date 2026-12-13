@@ -156,6 +156,28 @@ describe("GetOwnerByIdService", () => {
 				expect(state.findCalls).toBe(1)
 				expect(state.decryptCalls).toBe(0)
 			})
+
+			test("returns incomplete INDIVIDUAL profile with null taxId without calling decrypt", async () => {
+				const record = makeIndividualRecord({
+					lastName: null,
+					taxId: null,
+					dateOfBirth: null,
+					gender: null,
+					addresses: { residential: null, billing: null },
+					consents: { privacyPolicy: false, appointment: false },
+				})
+				const { service, state } = createFakeDeps({ findResult: ok(record) })
+				const ctx: RequestContext = { signal: new AbortController().signal }
+
+				const result = await service.execute(ctx, { ownerId: 1 })
+
+				expect(result.isOk()).toBe(true)
+				if (result.isOk()) {
+					expect(result.value).toEqual(record)
+				}
+				expect(state.findCalls).toBe(1)
+				expect(state.decryptCalls).toBe(0)
+			})
 		})
 
 		describe("Unhappy cases", () => {

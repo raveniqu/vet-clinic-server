@@ -28,7 +28,6 @@ type OwnerProfileBaseRecord = {
 	readonly id: number
 	readonly ownerCode: string
 	readonly firstName: string
-	readonly taxId: string
 	readonly phoneNo: string
 	readonly email: string | null
 	readonly lineId: string | null
@@ -43,6 +42,7 @@ export type IndividualOwnerProfileRecord = OwnerProfileBaseRecord & {
 	readonly type: "INDIVIDUAL"
 	readonly prefix: IndividualOwnerPrefix
 	readonly lastName: string | null
+	readonly taxId: string | null
 	readonly dateOfBirth: string | null
 	readonly gender: OwnerGender | null
 }
@@ -51,6 +51,7 @@ export type JuristicOwnerProfileRecord = OwnerProfileBaseRecord & {
 	readonly type: "JURISTIC"
 	readonly prefix: JuristicOwnerPrefix
 	readonly lastName: null
+	readonly taxId: string
 	readonly dateOfBirth: null
 	readonly gender: null
 }
@@ -75,7 +76,6 @@ type OwnerListItemBaseRecord = {
 	readonly phoneNo: string
 	readonly lineId: string | null
 	readonly email: string | null
-	readonly taxId: string
 	readonly acquisitionChannel: AcquisitionChannel
 	readonly createdAt: string
 	readonly address: OwnerListDefaultAddressRecord | null
@@ -87,12 +87,14 @@ export type IndividualOwnerListItemRecord = OwnerListItemBaseRecord & {
 	readonly type: "INDIVIDUAL"
 	readonly prefix: IndividualOwnerPrefix
 	readonly lastName: string | null
+	readonly taxId: string | null
 }
 
 export type JuristicOwnerListItemRecord = OwnerListItemBaseRecord & {
 	readonly type: "JURISTIC"
 	readonly prefix: JuristicOwnerPrefix
 	readonly lastName: null
+	readonly taxId: string
 }
 
 export type OwnerListItemRecord = IndividualOwnerListItemRecord | JuristicOwnerListItemRecord

@@ -21,7 +21,7 @@ The 13-digit identifier of an **Owner** — a Thai National ID for `INDIVIDUAL` 
 _Avoid_: National ID, Citizen ID
 
 **PDPA Consent**:
-An immutable append-only opt-in or opt-out record for an **Owner** across two categories (`PRIVACY_POLICY` and `APPOINTMENT`); `PRIVACY_POLICY` must remain granted from registration onward, and new records are appended only when a category's choice changes.
+An immutable append-only opt-in or opt-out record for an **Owner** across two categories (`PRIVACY_POLICY` and `APPOINTMENT`); standard registration requires `PRIVACY_POLICY` granted immediately, whereas **Emergency Registration** defers consent capture until full profile completion, after which `PRIVACY_POLICY` must remain granted and new records are appended only when a category's choice changes.
 _Avoid_: Consent Flag
 
 **Default Address**:
@@ -59,3 +59,7 @@ _Avoid_: Weight Log, Body Mass
 **Pet Status**:
 The clinic lifecycle state of a **Pet** (`ACTIVE`, `INACTIVE`, `LOST`, `TRANSFERRED`, or `DECEASED`); `TRANSFERRED` denotes a **Pet** transferred out to another clinic rather than reassigned to another **Owner** within this clinic, and status transitions are reversible without hiding or locking the record.
 _Avoid_: Lifecycle Flag, Pet State
+
+**Emergency Registration**:
+An expedited single-step check-in that registers an `INDIVIDUAL` **Owner** and one **Pet** using minimal details (prefix, first name, phone number, pet name, and **Pet Species**), deferring **Tax ID**, address, and **PDPA Consent** capture until full profile completion.
+_Avoid_: Emergency Owner, Quick Register, Walk-in Draft, Temporary Owner

@@ -93,9 +93,9 @@ function mapStoredAddresses(
 }
 
 function mapStoredConsents(rows: readonly { readonly type: string; readonly is_granted: boolean }[]): Result<OwnerConsentState, UnexpectedError> {
-	const state = {
-		privacyPolicy: false,
-		appointment: false,
+	const state: { privacyPolicy: boolean | null; appointment: boolean | null } = {
+		privacyPolicy: null,
+		appointment: null,
 	}
 
 	for (const row of rows) {

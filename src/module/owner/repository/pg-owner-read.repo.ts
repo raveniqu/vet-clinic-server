@@ -145,7 +145,6 @@ function mapOwnerBaseFields(
 	row: {
 		readonly code: string
 		readonly first_name: string
-		readonly tax_id: string
 		readonly phone_no: string
 		readonly email: string | null
 		readonly line_id: string | null
@@ -159,7 +158,6 @@ function mapOwnerBaseFields(
 		id: parsedOwnerId,
 		ownerCode: row.code,
 		firstName: row.first_name,
-		taxId: row.tax_id,
 		phoneNo: row.phone_no,
 		email: row.email,
 		lineId: row.line_id,
@@ -317,7 +315,6 @@ export class PgOwnerReadRepository implements OwnerReadRepository {
 			id: parsedOwnerId.value,
 			ownerCode: ownerRow.code,
 			firstName: ownerRow.first_name,
-			taxId: ownerRow.tax_id,
 			phoneNo: ownerRow.phone_no,
 			email: ownerRow.email,
 			lineId: ownerRow.line_id,
@@ -340,6 +337,7 @@ export class PgOwnerReadRepository implements OwnerReadRepository {
 				type: "INDIVIDUAL",
 				prefix: ownerRow.prefix,
 				lastName: ownerRow.last_name,
+				taxId: ownerRow.tax_id,
 				dateOfBirth: ownerRow.date_of_birth === null ? null : ownerRow.date_of_birth.toISOString().slice(0, 10),
 				gender: ownerRow.gender,
 			})
@@ -349,11 +347,15 @@ export class PgOwnerReadRepository implements OwnerReadRepository {
 			if (!isJuristicPrefix(ownerRow.prefix)) {
 				return err(new UnexpectedError(`Unexpected JURISTIC owners.prefix: ${ownerRow.prefix}`, ownerRow.prefix))
 			}
+			if (ownerRow.tax_id === null) {
+				return err(new UnexpectedError("Unexpected null tax_id for JURISTIC owner", ownerRow.id))
+			}
 			return ok<OwnerProfileRecord>({
 				...base,
 				type: "JURISTIC",
 				prefix: ownerRow.prefix,
 				lastName: null,
+				taxId: ownerRow.tax_id,
 				dateOfBirth: null,
 				gender: null,
 			})
@@ -523,16 +525,21 @@ export class PgOwnerReadRepository implements OwnerReadRepository {
 					type: "INDIVIDUAL",
 					prefix: ownerRow.prefix,
 					lastName: ownerRow.last_name,
+					taxId: ownerRow.tax_id,
 				})
 			} else if (ownerRow.type === "JURISTIC") {
 				if (!isJuristicPrefix(ownerRow.prefix)) {
 					return err(new UnexpectedError(`Unexpected JURISTIC owners.prefix: ${ownerRow.prefix}`, ownerRow.prefix))
+				}
+				if (ownerRow.tax_id === null) {
+					return err(new UnexpectedError("Unexpected null tax_id for JURISTIC owner", ownerRow.id))
 				}
 				items.push({
 					...base,
 					type: "JURISTIC",
 					prefix: ownerRow.prefix,
 					lastName: null,
+					taxId: ownerRow.tax_id,
 				})
 			} else {
 				return err(new UnexpectedError(`Unexpected owners.type: ${ownerRow.type}`, ownerRow.type))
