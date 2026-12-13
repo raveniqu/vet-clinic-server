@@ -52,7 +52,7 @@ export class PgEmergencyRegistrationRepository implements EmergencyRegistrationR
 			.insertInto("owners")
 			.values({
 				code: ownerCode,
-				type: "INDIVIDUAL",
+				type: registration.ownerType,
 				prefix: registration.prefix,
 				first_name: registration.firstName,
 				last_name: null,
@@ -63,7 +63,7 @@ export class PgEmergencyRegistrationRepository implements EmergencyRegistrationR
 				phone_no: registration.phoneNo,
 				email: null,
 				line_id: null,
-				acquisition_channel: "WALK_IN",
+				acquisition_channel: registration.acquisitionChannel,
 			})
 			.returning("id")
 			.executeTakeFirstOrThrow()
@@ -85,16 +85,16 @@ export class PgEmergencyRegistrationRepository implements EmergencyRegistrationR
 				name: registration.petName,
 				species_id: String(registration.petSpeciesId),
 				breed_id: null,
-				sex: "UNKNOWN",
-				reproductive_status: "UNKNOWN",
+				sex: registration.petSex,
+				reproductive_status: registration.petReproductiveStatus,
 				date_of_birth: null,
-				is_estimated_date_of_birth: false,
+				is_estimated_date_of_birth: registration.isEstimatedDateOfBirth,
 				color: null,
-				temperament: "DOCILE",
+				temperament: registration.petTemperament,
 				initial_allergy_history: null,
 				initial_medical_history: null,
 				microchip_number: null,
-				status: "ACTIVE",
+				status: registration.petStatus,
 			})
 			.returning("id")
 			.executeTakeFirstOrThrow()

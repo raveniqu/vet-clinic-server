@@ -35,6 +35,13 @@ describe("EmergencyRegistration", () => {
 				expect(reg.phoneNo).toBe("089-123-4567")
 				expect(reg.petName).toBe("ถุงเงิน")
 				expect(reg.petSpeciesId).toBe(2)
+				expect(reg.ownerType).toBe("INDIVIDUAL")
+				expect(reg.acquisitionChannel).toBe("WALK_IN")
+				expect(reg.petSex).toBe("UNKNOWN")
+				expect(reg.petReproductiveStatus).toBe("UNKNOWN")
+				expect(reg.petTemperament).toBe("DOCILE")
+				expect(reg.petStatus).toBe("ACTIVE")
+				expect(reg.isEstimatedDateOfBirth).toBe(false)
 			})
 
 			test("accepts max-length boundaries for firstName (255), phoneNo (30), and petName (150)", () => {

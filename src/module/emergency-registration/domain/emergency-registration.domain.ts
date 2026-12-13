@@ -26,6 +26,13 @@ function validateRequiredText(raw: string, fieldLabel: string, maxLength: number
 }
 
 export class EmergencyRegistration {
+	readonly ownerType = "INDIVIDUAL" as const
+	readonly acquisitionChannel = "WALK_IN" as const
+	readonly petSex = "UNKNOWN" as const
+	readonly petReproductiveStatus = "UNKNOWN" as const
+	readonly petTemperament = "DOCILE" as const
+	readonly petStatus = "ACTIVE" as const
+	readonly isEstimatedDateOfBirth = false as const
 	readonly prefix: EmergencyOwnerPrefix
 	readonly firstName: string
 	readonly phoneNo: string
