@@ -2,8 +2,8 @@ import { type Result, err, ok } from "neverthrow"
 
 import { RequestAbortedError, UnauthorizedError, type UnexpectedError } from "src/core/errors"
 import type { AuthenticatedActor, RequestContext, StaffRole } from "src/core/request-context"
-import type { SessionStore, TokenGenerator, UserStore } from "../../../domain/auth-ports"
-import type { AuthenticateSessionUseCase } from "../../command/authenticate-session/authenticate-session.service"
+import type { SessionStore, TokenGenerator, UserStore } from "src/module/auth/domain/auth-ports"
+import type { AuthenticateSessionUseCase } from "src/module/auth/use-case/command/authenticate-session/authenticate-session.service"
 
 export type GetCurrentUserRequest = {
 	readonly rawToken: string | null

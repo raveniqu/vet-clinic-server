@@ -35,31 +35,26 @@ export function parseSessionCookie(cookieHeader: string | null): ParsedSessionCo
 	return { present: false, value: "" }
 }
 
+function appendCookieAttributes(parts: string[], options: SessionCookieOptions): string {
+	if (options.secure) {
+		parts.push("Secure")
+	}
+	if (options.domain !== null) {
+		parts.push(`Domain=${options.domain}`)
+	}
+	return parts.join("; ")
+}
+
 export function formatSetSessionCookie(rawToken: string, maxAgeSeconds: number | null, options: SessionCookieOptions): string {
 	const parts = [`${SESSION_COOKIE_NAME}=${rawToken}`, "Path=/", "HttpOnly", "SameSite=Lax"]
 
 	if (maxAgeSeconds !== null) {
 		parts.push(`Max-Age=${maxAgeSeconds}`)
 	}
-	if (options.secure) {
-		parts.push("Secure")
-	}
-	if (options.domain !== null) {
-		parts.push(`Domain=${options.domain}`)
-	}
 
-	return parts.join("; ")
+	return appendCookieAttributes(parts, options)
 }
 
 export function formatClearSessionCookie(options: SessionCookieOptions): string {
-	const parts = [`${SESSION_COOKIE_NAME}=`, "Path=/", "HttpOnly", "SameSite=Lax", "Max-Age=0"]
-
-	if (options.secure) {
-		parts.push("Secure")
-	}
-	if (options.domain !== null) {
-		parts.push(`Domain=${options.domain}`)
-	}
-
-	return parts.join("; ")
+	return appendCookieAttributes([`${SESSION_COOKIE_NAME}=`, "Path=/", "HttpOnly", "SameSite=Lax", "Max-Age=0"], options)
 }

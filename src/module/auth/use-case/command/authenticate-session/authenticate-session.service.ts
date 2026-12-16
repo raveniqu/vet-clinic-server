@@ -3,8 +3,8 @@ import { type Result, err, ok } from "neverthrow"
 import type { Clock } from "src/core/clock"
 import { RequestAbortedError, UnauthorizedError, type UnexpectedError } from "src/core/errors"
 import type { AuthenticatedActor, RequestContext } from "src/core/request-context"
-import type { SessionStore, TokenGenerator } from "../../../domain/auth-ports"
-import { evaluateAndRefreshSession } from "../../../domain/session.domain"
+import type { SessionStore, TokenGenerator } from "src/module/auth/domain/auth-ports"
+import { evaluateAndRefreshSession } from "src/module/auth/domain/session.domain"
 
 export type AuthenticateSessionRequest = {
 	readonly rawToken: string

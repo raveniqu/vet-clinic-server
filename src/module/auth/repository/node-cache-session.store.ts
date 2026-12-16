@@ -28,14 +28,21 @@ export class NodeCacheSessionStore implements SessionStore {
 		})
 	}
 
-	async set(_ctx: RequestContext, tokenHash: string, session: SessionData, ttlSeconds: number): Promise<Result<void, UnexpectedError>> {
+	private writeEntry(tokenHash: string, session: SessionData, ttlSeconds: number, requireExisting: boolean): Result<void, UnexpectedError> {
 		const res = Result.fromThrowable(() => {
+			if (requireExisting && !this.cache.has(tokenHash)) {
+				return
+			}
 			this.cache.set(tokenHash, session, ttlSeconds)
 		}, mapCacheError)()
 		if (res.isErr()) {
-			return res
+			return err(res.error)
 		}
 		return ok(undefined)
+	}
+
+	async set(_ctx: RequestContext, tokenHash: string, session: SessionData, ttlSeconds: number): Promise<Result<void, UnexpectedError>> {
+		return this.writeEntry(tokenHash, session, ttlSeconds, false)
 	}
 
 	async get(_ctx: RequestContext, tokenHash: string): Promise<Result<SessionData | null, UnexpectedError>> {
@@ -47,13 +54,7 @@ export class NodeCacheSessionStore implements SessionStore {
 	}
 
 	async touch(_ctx: RequestContext, tokenHash: string, session: SessionData, ttlSeconds: number): Promise<Result<void, UnexpectedError>> {
-		const res = Result.fromThrowable(() => {
-			this.cache.set(tokenHash, session, ttlSeconds)
-		}, mapCacheError)()
-		if (res.isErr()) {
-			return res
-		}
-		return ok(undefined)
+		return this.writeEntry(tokenHash, session, ttlSeconds, true)
 	}
 
 	async delete(_ctx: RequestContext, tokenHash: string): Promise<Result<void, UnexpectedError>> {
@@ -61,7 +62,7 @@ export class NodeCacheSessionStore implements SessionStore {
 			this.cache.del(tokenHash)
 		}, mapCacheError)()
 		if (res.isErr()) {
-			return res
+			return err(res.error)
 		}
 		return ok(undefined)
 	}

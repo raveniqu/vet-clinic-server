@@ -3,7 +3,7 @@ import { type Result, err, ok } from "neverthrow"
 
 import { RequestAbortedError, type UnexpectedError } from "src/core/errors"
 import type { RequestContext } from "src/core/request-context"
-import type { SessionStore, TokenGenerator } from "../../../domain/auth-ports"
+import type { SessionStore, TokenGenerator } from "src/module/auth/domain/auth-ports"
 
 export type LogoutRequest = {
 	readonly rawToken: string | null
