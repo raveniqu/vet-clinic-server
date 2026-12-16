@@ -5,6 +5,7 @@
 1. **Trailing/leading non-JSON stdout:** Node emits `ExperimentalWarning` before JSON and `apidog endpoint create` appends `💡 Post-creation check:` after JSON. Always slice stdout from the first `{` to the last `}` before `JSON.parse`.
 2. **`responseExamples[].id` validation failure on update:** `apidog endpoint get` returns UUID strings for `responseExamples[].id`, which fails `cli-schema validate endpoint-update` (`should be integer`). Strip non-integer `id` fields from `responseExamples` before validating and calling `endpoint update`.
 3. **Required/unsupported flags:** `apidog branch list` requires `--type sprint|general|ai|all`; `apidog schema list` and `apidog mock list` do not accept `--limit`.
+4. **`test-scenario get --with-case-detail` -> `update` quirks:** `get` returns `httpApiCase.requestBody.type: "application/json"`, which fails `cli-schema validate test-scenario-update` — normalize only `"application/json"` -> `"json"` (do **not** overwrite `syncMode: "SYNC_WITH_TEST_CASE"` on unaffected steps). For steps on union-body endpoints (`oneOf`/`anyOf`, e.g. `POST`/`PUT /api/v1/owners`), keeping `bindType: "API"` causes the CLI to re-inject `oneOf[0]` fields (e.g. `INDIVIDUAL` fields into a `JURISTIC` body) on save; omit `bindType` and `bindId` (keeping `relatedId`, `syncMode: "MANUAL"`, and full `httpApiCase`) so the manual branch persists the exact JSON body.
 
 ## 2. Bottom-Up Schemas & Endpoint Authoring
 

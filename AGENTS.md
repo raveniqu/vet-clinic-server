@@ -106,6 +106,7 @@ Feature-sliced OOP CQRS. Business logic never lives in routes: routes parse, del
 - Factories: `Entity.registerNew(...)` for creation, `Entity.from<Entity>Db(...)` for rehydration.
 - Pure domain methods may take port `interface` deps as parameters (e.g. `TaxIdCipher` for PII encryption/hashing). Never import concrete DB/HTTP/crypto libs in `domain/`.
 - Validation split: `contracts.ts` guards wire/structural shape. `domain/` enforces business invariants, cross-field rules, state transitions, returning diff plans (e.g. `Result<OwnerUpdateChanges, DomainError>`) so repos run dumb SQL. DB-backed invariants (uniqueness, sequences) live in Command services + PostgreSQL `UNIQUE` constraints.
+- **Domain defaults vs. uncollected columns:** Express semantic business defaults (e.g. `ownerType: "INDIVIDUAL"`, `acquisitionChannel: "WALK_IN"`, `petTemperament: "DOCILE"`, `petStatus: "ACTIVE"`) as explicit properties on the domain entity (`*.domain.ts`) so pure unit tests verify policy and repos run dumb SQL. Keep uncollected nullable columns on shared tables (`email: null`, `color: null`, etc.) as explicit `null` in the repository `INSERT` rather than adding always-`null` fields to the domain entity.
 
 ### Services & types
 
