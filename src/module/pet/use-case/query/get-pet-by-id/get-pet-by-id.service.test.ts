@@ -11,7 +11,7 @@ function makeCtx(aborted = false): RequestContext {
 	if (aborted) {
 		controller.abort("client-aborted")
 	}
-	return { signal: controller.signal }
+	return { signal: controller.signal, actor: null }
 }
 
 function makePetDetail(id: number): PetDetailRecord {

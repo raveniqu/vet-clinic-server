@@ -18,7 +18,7 @@ const FIXED_CLOCK = { now: () => new Date("2026-12-07T05:00:00Z") }
 const FIXED_LETTERS = { nextTwoLetters: () => "AB" }
 
 function makeCtx(): RequestContext {
-	return { signal: new AbortController().signal }
+	return { signal: new AbortController().signal, actor: null }
 }
 
 describe("PgPetRepository & Pet Write Commands (integration)", () => {

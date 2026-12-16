@@ -8,7 +8,7 @@ import { PgPetSpeciesReadRepository } from "./pg-pet-species-read.repo"
 import { PgPetSpeciesRepository } from "./pg-pet-species.repo"
 
 function makeCtx(): RequestContext {
-	return { signal: new AbortController().signal }
+	return { signal: new AbortController().signal, actor: null }
 }
 
 describe("PgPetSpeciesRepository & PgPetSpeciesReadRepository", () => {

@@ -179,7 +179,7 @@ describe("UpdateOwnerService", () => {
 			test("persists diff plan inside UoW and emits PII-free info log when changes exist", async () => {
 				await withCapturedOwnerLogs(async (records) => {
 					const { service, state } = createFakeDeps()
-					const ctx: RequestContext = { signal: new AbortController().signal }
+					const ctx: RequestContext = { signal: new AbortController().signal, actor: null }
 
 					const result = await service.execute(ctx, makeUpdateRequest({ firstName: "ชื่อใหม่" }))
 
@@ -200,7 +200,7 @@ describe("UpdateOwnerService", () => {
 			test("skips applyUpdate and emits no info log on total no-op submission", async () => {
 				await withCapturedOwnerLogs(async (records) => {
 					const { service, state } = createFakeDeps()
-					const ctx: RequestContext = { signal: new AbortController().signal }
+					const ctx: RequestContext = { signal: new AbortController().signal, actor: null }
 
 					const result = await service.execute(ctx, makeUpdateRequest())
 
@@ -225,7 +225,7 @@ describe("UpdateOwnerService", () => {
 						consents: { privacyPolicy: null, appointment: null },
 					}
 					const { service, state } = createFakeDeps({ findActiveForUpdateResult: ok(emergencySnapshot) })
-					const ctx: RequestContext = { signal: new AbortController().signal }
+					const ctx: RequestContext = { signal: new AbortController().signal, actor: null }
 
 					const result = await service.execute(ctx, makeUpdateRequest())
 
@@ -247,7 +247,7 @@ describe("UpdateOwnerService", () => {
 		describe("Unhappy cases", () => {
 			test("fails fast with DomainValidationError before opening UoW on invalid payload", async () => {
 				const { service, state } = createFakeDeps()
-				const result = await service.execute({ signal: new AbortController().signal }, makeUpdateRequest({ dateOfBirth: "2026-11-29" }))
+				const result = await service.execute({ signal: new AbortController().signal, actor: null }, makeUpdateRequest({ dateOfBirth: "2026-11-29" }))
 
 				expect(result.isErr()).toBe(true)
 				if (result.isErr()) {
@@ -258,7 +258,10 @@ describe("UpdateOwnerService", () => {
 
 			test("fails fast with DomainValidationError before opening UoW when privacyPolicy is false", async () => {
 				const { service, state } = createFakeDeps()
-				const result = await service.execute({ signal: new AbortController().signal }, makeUpdateRequest({ consents: { privacyPolicy: false, appointment: true } }))
+				const result = await service.execute(
+					{ signal: new AbortController().signal, actor: null },
+					makeUpdateRequest({ consents: { privacyPolicy: false, appointment: true } })
+				)
 
 				expect(result.isErr()).toBe(true)
 				if (result.isErr()) {
@@ -269,7 +272,7 @@ describe("UpdateOwnerService", () => {
 
 			test("returns NotFoundError and rolls back when active owner does not exist", async () => {
 				const { service, state } = createFakeDeps({ findActiveForUpdateResult: ok(null) })
-				const result = await service.execute({ signal: new AbortController().signal }, makeUpdateRequest())
+				const result = await service.execute({ signal: new AbortController().signal, actor: null }, makeUpdateRequest())
 
 				expect(result.isErr()).toBe(true)
 				if (result.isErr()) {
@@ -284,7 +287,7 @@ describe("UpdateOwnerService", () => {
 			test("returns DomainValidationError and rolls back on immutable owner type mismatch", async () => {
 				const { service, state } = createFakeDeps()
 				const result = await service.execute(
-					{ signal: new AbortController().signal },
+					{ signal: new AbortController().signal, actor: null },
 					makeUpdateRequest({
 						type: "JURISTIC",
 						prefix: "COMMERCIAL",
@@ -307,7 +310,7 @@ describe("UpdateOwnerService", () => {
 					const conflictErr = new ConflictError("An active owner with this phone_no already exists.", "uniq_owners_phone_no_live")
 					const { service, state } = createFakeDeps({ applyUpdateResult: err(conflictErr) })
 
-					const result = await service.execute({ signal: new AbortController().signal }, makeUpdateRequest({ phoneNo: "0899999999" }))
+					const result = await service.execute({ signal: new AbortController().signal, actor: null }, makeUpdateRequest({ phoneNo: "0899999999" }))
 
 					expect(result.isErr()).toBe(true)
 					if (result.isErr()) {
@@ -325,7 +328,7 @@ describe("UpdateOwnerService", () => {
 				controller.abort("client disconnected")
 				const { service, state } = createFakeDeps()
 
-				const result = await service.execute({ signal: controller.signal }, makeUpdateRequest())
+				const result = await service.execute({ signal: controller.signal, actor: null }, makeUpdateRequest())
 
 				expect(result.isErr()).toBe(true)
 				if (result.isErr()) {
@@ -338,7 +341,7 @@ describe("UpdateOwnerService", () => {
 				const cipherErr = new UnexpectedError("hash boom", new Error("crypto"))
 				const { service, state } = createFakeDeps({ hashResult: err(cipherErr) })
 
-				const result = await service.execute({ signal: new AbortController().signal }, makeUpdateRequest())
+				const result = await service.execute({ signal: new AbortController().signal, actor: null }, makeUpdateRequest())
 
 				expect(result.isErr()).toBe(true)
 				if (result.isErr()) {

@@ -12,7 +12,7 @@ function makeCtx(aborted = false): RequestContext {
 	if (aborted) {
 		controller.abort("client-gone")
 	}
-	return { signal: controller.signal }
+	return { signal: controller.signal, actor: null }
 }
 
 function makeReq(overrides: Partial<RegisterPetRequest> = {}): RegisterPetRequest {

@@ -13,7 +13,7 @@ import { KyselyUnitOfWork } from "src/shared/db/kysely-uow"
 import { type TestPostgres, startTestPostgres } from "src/shared/db/pg-testcontainer"
 
 function makeCtx(): RequestContext {
-	return { signal: new AbortController().signal }
+	return { signal: new AbortController().signal, actor: null }
 }
 
 const realClock: Clock = { now: () => new Date() }

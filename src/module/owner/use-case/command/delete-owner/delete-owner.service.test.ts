@@ -93,7 +93,7 @@ describe("DeleteOwnerService", () => {
 			test("soft-deletes active owner inside UoW, forwards ctx and ownerId, and logs only ownerId at info level", async () => {
 				await withCapturedOwnerLogs(async (records) => {
 					const { service, state } = createFakeDeps(ok(true))
-					const ctx: RequestContext = { signal: new AbortController().signal }
+					const ctx: RequestContext = { signal: new AbortController().signal, actor: null }
 
 					const result = await service.execute(ctx, { ownerId: 42 })
 
@@ -114,7 +114,7 @@ describe("DeleteOwnerService", () => {
 			test("commits idempotent no-op without emitting any log when owner is unknown or already soft-deleted", async () => {
 				await withCapturedOwnerLogs(async (records) => {
 					const { service, state } = createFakeDeps(ok(false))
-					const ctx: RequestContext = { signal: new AbortController().signal }
+					const ctx: RequestContext = { signal: new AbortController().signal, actor: null }
 
 					const result = await service.execute(ctx, { ownerId: 999 })
 
@@ -134,7 +134,7 @@ describe("DeleteOwnerService", () => {
 					const conflictErr = new ConflictError("Cannot delete owner with active pets.", "pets_owner_id_fkey")
 					const { service, state } = createFakeDeps(err(conflictErr))
 
-					const result = await service.execute({ signal: new AbortController().signal }, { ownerId: 42 })
+					const result = await service.execute({ signal: new AbortController().signal, actor: null }, { ownerId: 42 })
 
 					expect(result.isErr()).toBe(true)
 					if (result.isErr()) {
@@ -154,7 +154,7 @@ describe("DeleteOwnerService", () => {
 				controller.abort("client disconnected")
 				const { service, state } = createFakeDeps(ok(true))
 
-				const result = await service.execute({ signal: controller.signal }, { ownerId: 42 })
+				const result = await service.execute({ signal: controller.signal, actor: null }, { ownerId: 42 })
 
 				expect(result.isErr()).toBe(true)
 				if (result.isErr()) {
@@ -168,7 +168,7 @@ describe("DeleteOwnerService", () => {
 					const dbErr = new UnexpectedError("db connection lost", new Error("ECONNRESET"))
 					const { service, state } = createFakeDeps(err(dbErr))
 
-					const result = await service.execute({ signal: new AbortController().signal }, { ownerId: 42 })
+					const result = await service.execute({ signal: new AbortController().signal, actor: null }, { ownerId: 42 })
 
 					expect(result.isErr()).toBe(true)
 					if (result.isErr()) {

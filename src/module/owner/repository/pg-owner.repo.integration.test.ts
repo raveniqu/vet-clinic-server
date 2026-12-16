@@ -97,7 +97,7 @@ function makeIndividualRequest(overrides: Partial<RegisterIndividualOwnerRequest
 }
 
 function makeCtx(): RequestContext {
-	return { signal: new AbortController().signal }
+	return { signal: new AbortController().signal, actor: null }
 }
 
 beforeAll(async () => {

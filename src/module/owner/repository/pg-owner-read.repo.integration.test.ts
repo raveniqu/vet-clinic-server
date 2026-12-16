@@ -37,7 +37,7 @@ function createRegisterService(nowIso: string) {
 }
 
 function makeCtx(): RequestContext {
-	return { signal: new AbortController().signal }
+	return { signal: new AbortController().signal, actor: null }
 }
 
 function makeIndividualRequest(overrides: Partial<RegisterIndividualOwnerRequest>): RegisterIndividualOwnerRequest {
@@ -384,7 +384,7 @@ describe("PgOwnerReadRepository (Postgres integration)", () => {
 				controller.abort("client closed")
 
 				const repo = new PgOwnerReadRepository(roDb)
-				const result = await repo.findActiveById({ signal: controller.signal }, 1)
+				const result = await repo.findActiveById({ signal: controller.signal, actor: null }, 1)
 
 				expect(result.isErr()).toBe(true)
 				if (result.isErr()) {

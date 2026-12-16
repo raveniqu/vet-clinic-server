@@ -25,6 +25,10 @@ export class NotFoundError extends AppError {
 	override readonly code = "NOT_FOUND" as const
 }
 
+export class UnauthorizedError extends AppError {
+	override readonly code = "UNAUTHORIZED" as const
+}
+
 export class RequestAbortedError extends AppError {
 	override readonly code = "REQUEST_ABORTED" as const
 	override readonly cause: unknown
@@ -45,7 +49,7 @@ export class UnexpectedError extends AppError {
 	}
 }
 
-export type DomainError = DomainValidationError | ConflictError | NotFoundError | RequestAbortedError | UnexpectedError
+export type DomainError = DomainValidationError | ConflictError | NotFoundError | UnauthorizedError | RequestAbortedError | UnexpectedError
 
 type PgErrorLike = {
 	readonly code?: unknown

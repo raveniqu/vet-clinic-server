@@ -14,7 +14,7 @@ function makeCtx(aborted = false): RequestContext {
 	if (aborted) {
 		controller.abort("client-cancelled")
 	}
-	return { signal: controller.signal }
+	return { signal: controller.signal, actor: null }
 }
 
 function makeRequest(overrides: Partial<RegisterEmergencyRequest> = {}): RegisterEmergencyRequest {

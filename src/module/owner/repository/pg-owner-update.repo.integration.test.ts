@@ -102,7 +102,7 @@ function makeJuristicRegisterRequest(overrides?: Partial<RegisterJuristicOwnerRe
 }
 
 function makeCtx(): RequestContext {
-	return { signal: new AbortController().signal }
+	return { signal: new AbortController().signal, actor: null }
 }
 
 beforeAll(async () => {
