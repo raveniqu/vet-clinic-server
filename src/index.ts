@@ -68,6 +68,13 @@ const emergencyRegistrationModule = createEmergencyRegistrationModule({
 const app = createApp({
 	nodeEnv: conf.NODE_ENV,
 	corsOrigins: conf.CORS_ORIGINS,
+	authGuard: {
+		nodeEnv: conf.NODE_ENV,
+		authEnforce: conf.AUTH_ENFORCE,
+		allowedOrigins: conf.CORS_ORIGINS,
+		cookieOptions: cookieOptions,
+		authenticateSession: authModule.authenticateSession,
+	},
 	authRoutes: authModule.routes,
 	ownerRoutes: ownerModule.routes,
 	petRoutes: petModule.routes,

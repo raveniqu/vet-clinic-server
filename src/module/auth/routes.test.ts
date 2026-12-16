@@ -6,7 +6,16 @@ import { createApp } from "src/app"
 import type { Clock } from "src/core/clock"
 import type { PresetStaffUserConfig } from "src/shared/config/env"
 import type { SessionCookieOptions } from "src/shared/http/session-cookie"
+import { BunPasswordHasher } from "./bun-password-hasher"
+import { CryptoTokenGenerator } from "./crypto-token-generator"
+import type { UserStore } from "./domain/auth-ports"
 import { createAuthModule } from "./index"
+import { NodeCacheSessionStore } from "./repository/node-cache-session.store"
+import { createAuthRoutes } from "./routes"
+import { AuthenticateSessionService } from "./use-case/command/authenticate-session/authenticate-session.service"
+import { LoginService } from "./use-case/command/login/login.service"
+import { LogoutService } from "./use-case/command/logout/logout.service"
+import { GetCurrentUserService } from "./use-case/query/get-current-user/get-current-user.service"
 
 const TEST_PASSWORD = "  Secret Pass 123  "
 const TEST_PASSWORD_HASH = Bun.password.hashSync(TEST_PASSWORD, { algorithm: "argon2id" })
@@ -53,7 +62,7 @@ afterAll(async () => {
 	await reset()
 })
 
-function makeMutableClock(initialMs = 1_700_000_000_000): { readonly clock: Clock; advanceMs(deltaMs: number): void } {
+function makeMutableClock(initialMs: number): { readonly clock: Clock; advanceMs(deltaMs: number): void } {
 	let currentMs = initialMs
 	return {
 		clock: {
@@ -72,7 +81,7 @@ function makeTestApp(options?: {
 	readonly initialNowMs?: number
 	readonly users?: readonly PresetStaffUserConfig[]
 }) {
-	const mutableClock = makeMutableClock(options?.initialNowMs)
+	const mutableClock = makeMutableClock(options?.initialNowMs ?? 1_700_000_000_000)
 	const nodeEnv = options?.nodeEnv ?? "test"
 	const cookieOptions = options?.cookieOptions ?? {
 		secure: nodeEnv === "production",
@@ -453,6 +462,55 @@ describe("Auth routes (/api/v1/auth/*)", () => {
 					expect(await badCookie.json()).toEqual({ error_message: "Unauthorized" })
 				} finally {
 					close()
+				}
+			})
+
+			test("deletes orphaned session and clears cookie when user is missing from UserStore", async () => {
+				const { ok } = await import("neverthrow")
+				const clock: Clock = { now: () => new Date(1_700_000_000_000) }
+				const sessionStore = new NodeCacheSessionStore({ maxKeys: 10 })
+				const tokenGenerator = new CryptoTokenGenerator()
+				const passwordHasher = new BunPasswordHasher()
+				const missingOnFindByIdStore: UserStore = {
+					findByUsername: async () =>
+						ok({
+							id: 1,
+							username: "somchai.admin",
+							fullName: "สมชาย ใจดี",
+							role: "ADMIN",
+							passwordHash: TEST_PASSWORD_HASH,
+						}),
+					findById: async () => ok(null),
+				}
+				const authSession = new AuthenticateSessionService(sessionStore, tokenGenerator, clock)
+				const routes = createAuthRoutes({
+					loginService: new LoginService(missingOnFindByIdStore, sessionStore, passwordHasher, tokenGenerator, clock),
+					logoutService: new LogoutService(sessionStore, tokenGenerator),
+					getCurrentUserService: new GetCurrentUserService(authSession, missingOnFindByIdStore, sessionStore, tokenGenerator),
+					cookieOptions: { secure: false, domain: null },
+				})
+				const app = createApp({ nodeEnv: "test", corsOrigins: ["http://localhost:5173"], authRoutes: routes })
+
+				try {
+					const loginRes = await app.handle(
+						new Request("http://localhost/api/v1/auth/login", {
+							method: "POST",
+							headers: { "content-type": "application/json" },
+							body: JSON.stringify({ username: "somchai.admin", password: TEST_PASSWORD }),
+						})
+					)
+					const cookiePair = extractSessionCookiePair(loginRes.headers.get("set-cookie"))
+					const rawToken = cookiePair.slice("session_id=".length)
+
+					const meRes = await app.handle(new Request("http://localhost/api/v1/auth/me", { headers: { cookie: cookiePair } }))
+					expect(meRes.status).toBe(401)
+					expect(meRes.headers.get("set-cookie")).toBe("session_id=; Path=/; HttpOnly; SameSite=Lax; Max-Age=0")
+					expect(await meRes.json()).toEqual({ error_message: "Unauthorized" })
+
+					const stored = await sessionStore.get({ signal: new AbortController().signal, actor: null }, tokenGenerator.hash(rawToken))
+					expect(stored.isOk() && stored.value === null).toBe(true)
+				} finally {
+					sessionStore.close()
 				}
 			})
 		})
