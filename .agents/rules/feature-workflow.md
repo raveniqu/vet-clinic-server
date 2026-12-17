@@ -20,6 +20,8 @@ Default pipeline for API/feature tickets in this repo:
 7. **Do not inspect UI preview links unprompted:** When a tracker issue references a frontend preview URL, skip browser inspection unless the user explicitly asks.
 8. **Refresh E2E evidence & Spec on post-review deltas:** When an additive contract change lands on an open PR (e.g., new response field or changed default `limit`), sync Apidog schema/mocks, record the delta on the Spec issue, and re-run Localhost Apidog E2E against HEAD so PR evidence never goes stale.
 9. **Review depth & mixed backend/Apidog `/implement-spec` runs:** On multi-ticket `/implement-spec` features, run Apidog-only tickets (`#71`/`#73`-style) without git worktrees/merges alongside backend worktrees, and run both `code-review` and `scrutinize` before marking the PR ready to merge.
+10. **PR diagrams:** Include both a terminal-friendly ASCII flow/tree diagram and a Mermaid diagram in PR descriptions for reviewer clarity across terminal and GitHub UI.
+11. **Env var & deploy runbook sync:** Whenever adding or changing required boot env vars in `src/shared/config/env.ts` (including `NODE_ENV=production`-only vars, since `Dockerfile` runs with `NODE_ENV=production`), update both `.env.example` and `.github/workflows/README.md` (Dokploy env block + Environment completeness checklist) before merge.
 
 ## GitHub Issue Hierarchy & Links
 
