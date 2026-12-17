@@ -14,10 +14,8 @@ export const LoginBodySchema = t.Object(
 export type LoginBody = Static<typeof LoginBodySchema>
 
 export type AuthMeResponse = {
-	readonly user: {
-		readonly id: number
-		readonly username: string
-		readonly full_name: string
-		readonly role: StaffRole
-	}
+	readonly id: number
+	readonly username: string
+	readonly full_name: string
+	readonly role: StaffRole
 }

@@ -421,12 +421,10 @@ describe("Auth routes (/api/v1/auth/*)", () => {
 					const me1 = await app.handle(new Request("http://localhost/api/v1/auth/me", { headers: { cookie: cookie } }))
 					expect(me1.status).toBe(200)
 					expect(await me1.json()).toEqual({
-						user: {
-							id: 1,
-							username: "somchai.admin",
-							full_name: "สมชาย ใจดี",
-							role: "ADMIN",
-						},
+						id: 1,
+						username: "somchai.admin",
+						full_name: "สมชาย ใจดี",
+						role: "ADMIN",
 					})
 
 					// Advance another 45m (total 90m since login, but only 45m idle) -> still active!

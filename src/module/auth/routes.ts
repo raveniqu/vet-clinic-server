@@ -84,12 +84,10 @@ export function createAuthRoutes(deps: AuthRoutesDeps) {
 
 			return result.match<AuthMeResponse | ErrorResponseBody>(
 				(user) => ({
-					user: {
-						id: user.id,
-						username: user.username,
-						full_name: user.fullName,
-						role: user.role,
-					},
+					id: user.id,
+					username: user.username,
+					full_name: user.fullName,
+					role: user.role,
 				}),
 				(error) => {
 					if (error instanceof UnauthorizedError) {

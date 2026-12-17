@@ -195,7 +195,10 @@ describe("Global auth guard and Origin CSRF protection", () => {
 						const meRes = await app.handle(new Request("http://localhost/api/v1/auth/me", { headers: { cookie: cookie } }))
 						expect(meRes.status).toBe(200)
 						expect(await meRes.json()).toEqual({
-							user: { id: 1, username: "admin.user", full_name: "Admin User", role: "ADMIN" },
+							id: 1,
+							username: "admin.user",
+							full_name: "Admin User",
+							role: "ADMIN",
 						})
 					} finally {
 						close()
