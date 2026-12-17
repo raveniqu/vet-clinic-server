@@ -11,7 +11,7 @@ function makeCtx(aborted: boolean): RequestContext {
 	if (aborted) {
 		controller.abort("client-disconnected")
 	}
-	return { signal: controller.signal }
+	return { signal: controller.signal, actor: null }
 }
 
 describe("ListPetSpeciesService", () => {

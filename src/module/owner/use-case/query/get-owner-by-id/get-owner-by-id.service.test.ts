@@ -124,7 +124,7 @@ describe("GetOwnerByIdService", () => {
 			test("returns INDIVIDUAL profile with decrypted 13-digit taxId", async () => {
 				const record = makeIndividualRecord()
 				const { service, state } = createFakeDeps({ findResult: ok(record) })
-				const ctx: RequestContext = { signal: new AbortController().signal }
+				const ctx: RequestContext = { signal: new AbortController().signal, actor: null }
 
 				const result = await service.execute(ctx, { ownerId: 1 })
 
@@ -145,7 +145,7 @@ describe("GetOwnerByIdService", () => {
 			test("returns JURISTIC profile with plaintext taxId without calling decrypt", async () => {
 				const record = makeJuristicRecord()
 				const { service, state } = createFakeDeps({ findResult: ok(record) })
-				const ctx: RequestContext = { signal: new AbortController().signal }
+				const ctx: RequestContext = { signal: new AbortController().signal, actor: null }
 
 				const result = await service.execute(ctx, { ownerId: 2 })
 
@@ -167,7 +167,7 @@ describe("GetOwnerByIdService", () => {
 					consents: { privacyPolicy: false, appointment: false },
 				})
 				const { service, state } = createFakeDeps({ findResult: ok(record) })
-				const ctx: RequestContext = { signal: new AbortController().signal }
+				const ctx: RequestContext = { signal: new AbortController().signal, actor: null }
 
 				const result = await service.execute(ctx, { ownerId: 1 })
 
@@ -184,7 +184,7 @@ describe("GetOwnerByIdService", () => {
 			test("returns NotFoundError when read repository returns null", async () => {
 				const { service, state } = createFakeDeps({ findResult: ok(null) })
 
-				const result = await service.execute({ signal: new AbortController().signal }, { ownerId: 99 })
+				const result = await service.execute({ signal: new AbortController().signal, actor: null }, { ownerId: 99 })
 
 				expect(result.isErr()).toBe(true)
 				if (result.isErr()) {
@@ -201,7 +201,7 @@ describe("GetOwnerByIdService", () => {
 				controller.abort("client closed")
 				const { service, state } = createFakeDeps({ findResult: ok(makeJuristicRecord()) })
 
-				const result = await service.execute({ signal: controller.signal }, { ownerId: 2 })
+				const result = await service.execute({ signal: controller.signal, actor: null }, { ownerId: 2 })
 
 				expect(result.isErr()).toBe(true)
 				if (result.isErr()) {
@@ -215,7 +215,7 @@ describe("GetOwnerByIdService", () => {
 				const aborted = new RequestAbortedError("Request aborted", new Error("aborted"))
 				const { service } = createFakeDeps({ findResult: err(aborted) })
 
-				const result = await service.execute({ signal: new AbortController().signal }, { ownerId: 1 })
+				const result = await service.execute({ signal: new AbortController().signal, actor: null }, { ownerId: 1 })
 
 				expect(result.isErr()).toBe(true)
 				if (result.isErr()) {
@@ -227,7 +227,7 @@ describe("GetOwnerByIdService", () => {
 				const dbErr = new UnexpectedError("db down", new Error("ECONNREFUSED"))
 				const { service } = createFakeDeps({ findResult: err(dbErr) })
 
-				const result = await service.execute({ signal: new AbortController().signal }, { ownerId: 1 })
+				const result = await service.execute({ signal: new AbortController().signal, actor: null }, { ownerId: 1 })
 
 				expect(result.isErr()).toBe(true)
 				if (result.isErr()) {
@@ -242,7 +242,7 @@ describe("GetOwnerByIdService", () => {
 					decryptResult: err(decryptErr),
 				})
 
-				const result = await service.execute({ signal: new AbortController().signal }, { ownerId: 1 })
+				const result = await service.execute({ signal: new AbortController().signal, actor: null }, { ownerId: 1 })
 
 				expect(result.isErr()).toBe(true)
 				if (result.isErr()) {

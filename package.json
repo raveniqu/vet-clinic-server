@@ -19,14 +19,15 @@
 		"*.{ts,tsx,js,jsx,mjs,cjs,json,jsonc}": ["bunx biome check --write --no-errors-on-unmatched"]
 	},
 	"dependencies": {
-		"elysia": "^1.4.0",
+		"@cacheable/node-cache": "^3.1.1",
 		"@elysiajs/cors": "^1.3.0",
 		"@logtape/elysia": "^2.4.0",
 		"@logtape/logtape": "^2.4.0",
+		"elysia": "^1.4.0",
 		"kysely": "^0.29.5",
 		"kysely-postgres-js": "^2.0.0",
-		"postgres": "^3.4.5",
-		"neverthrow": "^8.2.0"
+		"neverthrow": "^8.2.0",
+		"postgres": "^3.4.5"
 	},
 	"devDependencies": {
 		"@biomejs/biome": "^1.9.4",

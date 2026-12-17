@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test"
 
-import { AppError, ConflictError, DomainValidationError, NotFoundError, RequestAbortedError, UnexpectedError, mapPgError } from "src/core/errors"
+import { AppError, ConflictError, DomainValidationError, NotFoundError, RequestAbortedError, UnauthorizedError, UnexpectedError, mapPgError } from "src/core/errors"
 
 describe("Core errors", () => {
 	describe("AppError hierarchy", () => {
@@ -32,6 +32,15 @@ describe("Core errors", () => {
 				expect(err.code).toBe("NOT_FOUND")
 				expect(err.name).toBe("NotFoundError")
 				expect(err.message).toBe("Owner not found")
+			})
+
+			test("constructs UnauthorizedError with expected code and message", () => {
+				const err = new UnauthorizedError("Unauthorized")
+
+				expect(err).toBeInstanceOf(AppError)
+				expect(err.code).toBe("UNAUTHORIZED")
+				expect(err.name).toBe("UnauthorizedError")
+				expect(err.message).toBe("Unauthorized")
 			})
 
 			test("constructs RequestAbortedError preserving original cause", () => {

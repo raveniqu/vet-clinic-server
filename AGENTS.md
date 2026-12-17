@@ -106,6 +106,7 @@ Feature-sliced OOP CQRS. Business logic never lives in routes: routes parse, del
 - Factories: `Entity.registerNew(...)` for creation, `Entity.from<Entity>Db(...)` for rehydration.
 - Pure domain methods may take port `interface` deps as parameters (e.g. `TaxIdCipher` for PII encryption/hashing). Never import concrete DB/HTTP/crypto libs in `domain/`.
 - Validation split: `contracts.ts` guards wire/structural shape. `domain/` enforces business invariants, cross-field rules, state transitions, returning diff plans (e.g. `Result<OwnerUpdateChanges, DomainError>`) so repos run dumb SQL. DB-backed invariants (uniqueness, sequences) live in Command services + PostgreSQL `UNIQUE` constraints.
+- **Domain defaults vs. uncollected columns:** Express semantic business defaults (e.g. `ownerType: "INDIVIDUAL"`, `acquisitionChannel: "WALK_IN"`, `petTemperament: "DOCILE"`, `petStatus: "ACTIVE"`) as explicit properties on the domain entity (`*.domain.ts`) so pure unit tests verify policy and repos run dumb SQL. Keep uncollected nullable columns on shared tables (`email: null`, `color: null`, etc.) as explicit `null` in the repository `INSERT` rather than adding always-`null` fields to the domain entity.
 
 ### Services & types
 
@@ -122,6 +123,7 @@ Feature-sliced OOP CQRS. Business logic never lives in routes: routes parse, del
 ### CQRS, repositories, RW/RO pools
 
 - **Write path:** focused write-repo port in `domain/` (loads/saves entities). No generic `BaseRepository<T>`. Multi-step writes wrapped in `KyselyUnitOfWork` on `db.rw`. Per-transaction repos via `makeRepos(tx)`; never store a `Transaction<DB>` on a singleton repo.
+- **Repository naming:** use `*Repository` / `*.repo.ts` for all persistence ports and adapters, including non-SQL in-memory or cache implementations (e.g., `UserInMemoryRepository`, `SessionNodeCacheRepository`), not `*Store`.
 - **Read path:** read-repo port in `use-case/query/`, implemented in `repository/` on `db.ro`. Singleton instances created at startup. Return flat DTOs; do not hydrate entities for reads.
 - `db.ro` runs `default_transaction_read_only = on` + `statement_timeout`. Never send writes to `db.ro`.
 - **RYOW:** commands return created ID/summary directly; never require an immediate `db.ro` read (may become a replica).
@@ -154,6 +156,7 @@ Feature-sliced OOP CQRS. Business logic never lives in routes: routes parse, del
 - Default to Go-style `for...of` for async work, sequential repo calls, `Result` early returns, accumulation. `.map/.filter/.find` OK for concise single-pass stateless transforms. Avoid nested `.reduce()`, complex `.flatMap()`, unbounded `Promise.all()` inside write transactions.
 - No unused variables, no implicit returns.
 - Avoid default parameter values on functions/methods; require callers to pass arguments explicitly so call sites stay clear.
+- **Top-down ordering:** declare public methods above `private` methods in classes, and exported functions above private/child helper functions in modules.
 
 ### `RequestContext` (`ctx`)
 

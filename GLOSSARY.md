@@ -63,3 +63,15 @@ _Avoid_: Lifecycle Flag, Pet State
 **Emergency Registration**:
 An expedited single-step check-in that registers an `INDIVIDUAL` **Owner** and one **Pet** using minimal details (prefix, first name, phone number, pet name, and **Pet Species**), deferring **Tax ID**, address, and **PDPA Consent** capture until full profile completion.
 _Avoid_: Emergency Owner, Quick Register, Walk-in Draft, Temporary Owner
+
+**Staff User**:
+A clinic employee authorized to sign in to clinic operations under a **Staff Role**; distinct from an **Owner**.
+_Avoid_: Employee, Operator, Preset User
+
+**Staff Role**:
+The clinic role assigned to a **Staff User** (`ADMIN` or `RECEPTIONIST`) that classifies staff responsibilities and future access permissions.
+_Avoid_: Permission Group, Access Level
+
+**Session**:
+An authenticated sign-in bound to a **Staff User** with a sliding idle expiration and an absolute maximum lifetime determined by whether the sign-in is persistent or limited to the current browser session.
+_Avoid_: Login Token, Auth Cookie

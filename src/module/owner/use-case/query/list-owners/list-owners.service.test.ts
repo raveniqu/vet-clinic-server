@@ -133,7 +133,7 @@ describe("ListOwnersService", () => {
 				const { service, state } = createFakeDeps({
 					listResult: ok({ totalItems: 2, items: [individual, juristic] }),
 				})
-				const ctx: RequestContext = { signal: new AbortController().signal }
+				const ctx: RequestContext = { signal: new AbortController().signal, actor: null }
 
 				const result = await service.execute(ctx, makeRequest())
 
@@ -161,7 +161,7 @@ describe("ListOwnersService", () => {
 					listResult: ok({ totalItems: 1, items: [incomplete] }),
 				})
 
-				const result = await service.execute({ signal: new AbortController().signal }, makeRequest())
+				const result = await service.execute({ signal: new AbortController().signal, actor: null }, makeRequest())
 
 				expect(result.isOk()).toBe(true)
 				if (result.isOk()) {
@@ -173,7 +173,7 @@ describe("ListOwnersService", () => {
 			test("computes HMAC hash when search is an exact 13-digit string and skips hash otherwise", async () => {
 				const { service, state } = createFakeDeps({ listResult: ok({ totalItems: 0, items: [] }) })
 
-				await service.execute({ signal: new AbortController().signal }, makeRequest({ search: "1061234567296" }))
+				await service.execute({ signal: new AbortController().signal, actor: null }, makeRequest({ search: "1061234567296" }))
 
 				expect(state.hashCalls).toBe(1)
 				expect(state.lastHashed).toBe("1061234567296")
@@ -182,14 +182,14 @@ describe("ListOwnersService", () => {
 					hash: "ab".repeat(32),
 				})
 
-				await service.execute({ signal: new AbortController().signal }, makeRequest({ search: "OWN-2026" }))
+				await service.execute({ signal: new AbortController().signal, actor: null }, makeRequest({ search: "OWN-2026" }))
 				expect(state.hashCalls).toBe(1)
 				expect(state.lastFilter?.taxIdSearch).toBeNull()
 			})
 
 			test("computes pagination flags accurately including totalItems=0 and page > totalPages (hasPrev=false)", async () => {
 				const { service: emptyService } = createFakeDeps({ listResult: ok({ totalItems: 0, items: [] }) })
-				const emptyRes = await emptyService.execute({ signal: new AbortController().signal }, makeRequest({ page: 1, limit: 20 }))
+				const emptyRes = await emptyService.execute({ signal: new AbortController().signal, actor: null }, makeRequest({ page: 1, limit: 20 }))
 				expect(emptyRes._unsafeUnwrap()).toMatchObject({
 					totalItems: 0,
 					totalPages: 0,
@@ -198,7 +198,7 @@ describe("ListOwnersService", () => {
 				})
 
 				const { service: middleService } = createFakeDeps({ listResult: ok({ totalItems: 25, items: [makeJuristicItem()] }) })
-				const middleRes = await middleService.execute({ signal: new AbortController().signal }, makeRequest({ page: 2, limit: 10 }))
+				const middleRes = await middleService.execute({ signal: new AbortController().signal, actor: null }, makeRequest({ page: 2, limit: 10 }))
 				expect(middleRes._unsafeUnwrap()).toMatchObject({
 					totalItems: 25,
 					totalPages: 3,
@@ -207,7 +207,7 @@ describe("ListOwnersService", () => {
 				})
 
 				const { service: beyondService } = createFakeDeps({ listResult: ok({ totalItems: 25, items: [] }) })
-				const beyondRes = await beyondService.execute({ signal: new AbortController().signal }, makeRequest({ page: 4, limit: 10 }))
+				const beyondRes = await beyondService.execute({ signal: new AbortController().signal, actor: null }, makeRequest({ page: 4, limit: 10 }))
 				expect(beyondRes._unsafeUnwrap()).toMatchObject({
 					totalItems: 25,
 					totalPages: 3,
@@ -223,7 +223,7 @@ describe("ListOwnersService", () => {
 				controller.abort("client closed")
 				const { service, state } = createFakeDeps({})
 
-				const result = await service.execute({ signal: controller.signal }, makeRequest({ search: "1061234567296" }))
+				const result = await service.execute({ signal: controller.signal, actor: null }, makeRequest({ search: "1061234567296" }))
 
 				expect(result.isErr()).toBe(true)
 				if (result.isErr()) {
@@ -237,7 +237,7 @@ describe("ListOwnersService", () => {
 				const hashErr = new UnexpectedError("hmac failed", new Error("key error"))
 				const { service, state } = createFakeDeps({ hashResult: err(hashErr) })
 
-				const result = await service.execute({ signal: new AbortController().signal }, makeRequest({ search: "1061234567296" }))
+				const result = await service.execute({ signal: new AbortController().signal, actor: null }, makeRequest({ search: "1061234567296" }))
 
 				expect(result.isErr()).toBe(true)
 				if (result.isErr()) {
@@ -249,11 +249,11 @@ describe("ListOwnersService", () => {
 			test("propagates RequestAbortedError and UnexpectedError from read repository", async () => {
 				const aborted = new RequestAbortedError("Request aborted", new Error("aborted"))
 				const { service: abortSvc } = createFakeDeps({ listResult: err(aborted) })
-				expect((await abortSvc.execute({ signal: new AbortController().signal }, makeRequest()))._unsafeUnwrapErr()).toBe(aborted)
+				expect((await abortSvc.execute({ signal: new AbortController().signal, actor: null }, makeRequest()))._unsafeUnwrapErr()).toBe(aborted)
 
 				const dbErr = new UnexpectedError("db down", new Error("ECONNREFUSED"))
 				const { service: errSvc } = createFakeDeps({ listResult: err(dbErr) })
-				expect((await errSvc.execute({ signal: new AbortController().signal }, makeRequest()))._unsafeUnwrapErr()).toBe(dbErr)
+				expect((await errSvc.execute({ signal: new AbortController().signal, actor: null }, makeRequest()))._unsafeUnwrapErr()).toBe(dbErr)
 			})
 
 			test("returns UnexpectedError when decryption fails or decrypted INDIVIDUAL taxId is not 13 digits", async () => {
@@ -262,7 +262,7 @@ describe("ListOwnersService", () => {
 					listResult: ok({ totalItems: 1, items: [makeIndividualItem()] }),
 					decryptResult: err(decryptErr),
 				})
-				const failRes = await failSvc.execute({ signal: new AbortController().signal }, makeRequest())
+				const failRes = await failSvc.execute({ signal: new AbortController().signal, actor: null }, makeRequest())
 				expect(failRes.isErr()).toBe(true)
 				if (failRes.isErr()) {
 					expect(failRes.error).toBe(decryptErr)
@@ -272,7 +272,7 @@ describe("ListOwnersService", () => {
 					listResult: ok({ totalItems: 1, items: [makeIndividualItem()] }),
 					decryptResult: ok("12345-CORRUPT"),
 				})
-				const badFormatRes = await badFormatSvc.execute({ signal: new AbortController().signal }, makeRequest())
+				const badFormatRes = await badFormatSvc.execute({ signal: new AbortController().signal, actor: null }, makeRequest())
 				expect(badFormatRes.isErr()).toBe(true)
 				if (badFormatRes.isErr()) {
 					expect(badFormatRes.error).toBeInstanceOf(UnexpectedError)

@@ -192,7 +192,7 @@ describe("RegisterOwnerService", () => {
 				try {
 					// 2026-11-28T17:00:00Z is 2026-11-29T00:00:00+07:00 in Asia/Bangkok
 					const { service, state } = createFakeDeps({ nowIso: "2026-11-28T17:00:00.000Z" })
-					const ctx: RequestContext = { signal: new AbortController().signal }
+					const ctx: RequestContext = { signal: new AbortController().signal, actor: null }
 
 					const result = await service.execute(ctx, makeValidJuristicRequest())
 
@@ -240,7 +240,7 @@ describe("RegisterOwnerService", () => {
 				try {
 					// 2026-11-28T17:00:00Z is 2026-11-29T00:00:00+07:00 in Asia/Bangkok
 					const { service, state } = createFakeDeps({ nowIso: "2026-11-28T17:00:00.000Z" })
-					const ctx: RequestContext = { signal: new AbortController().signal }
+					const ctx: RequestContext = { signal: new AbortController().signal, actor: null }
 					const req = makeValidIndividualRequest()
 
 					const result = await service.execute(ctx, { ...req, dateOfBirth: "2026-11-29" })
@@ -273,7 +273,7 @@ describe("RegisterOwnerService", () => {
 					nextLetters: "ZK",
 					nextSequence: ok(7),
 				})
-				const ctx: RequestContext = { signal: new AbortController().signal }
+				const ctx: RequestContext = { signal: new AbortController().signal, actor: null }
 
 				const result = await service.execute(ctx, makeValidJuristicRequest())
 
@@ -287,7 +287,7 @@ describe("RegisterOwnerService", () => {
 					nowIso: "2026-11-28T10:00:00.000Z",
 					nextSequence: ok(10000),
 				})
-				const ctx: RequestContext = { signal: new AbortController().signal }
+				const ctx: RequestContext = { signal: new AbortController().signal, actor: null }
 
 				const result = await service.execute(ctx, makeValidJuristicRequest())
 
@@ -308,7 +308,7 @@ describe("RegisterOwnerService", () => {
 				const { service, state } = createFakeDeps({ nowIso: "2026-11-28T10:00:00.000Z" })
 				const req = makeValidJuristicRequest()
 
-				const result = await service.execute({ signal: new AbortController().signal }, { ...req, consents: { ...req.consents, privacyPolicy: false } })
+				const result = await service.execute({ signal: new AbortController().signal, actor: null }, { ...req, consents: { ...req.consents, privacyPolicy: false } })
 
 				expect(result.isErr()).toBe(true)
 				if (result.isErr()) {
@@ -324,7 +324,7 @@ describe("RegisterOwnerService", () => {
 					createOwnerResult: err(conflict),
 				})
 
-				const result = await service.execute({ signal: new AbortController().signal }, makeValidJuristicRequest())
+				const result = await service.execute({ signal: new AbortController().signal, actor: null }, makeValidJuristicRequest())
 
 				expect(result.isErr()).toBe(true)
 				if (result.isErr()) {
@@ -340,7 +340,7 @@ describe("RegisterOwnerService", () => {
 				controller.abort("client disconnected")
 				const { service, state } = createFakeDeps({ nowIso: "2026-11-28T10:00:00.000Z" })
 
-				const result = await service.execute({ signal: controller.signal }, makeValidJuristicRequest())
+				const result = await service.execute({ signal: controller.signal, actor: null }, makeValidJuristicRequest())
 
 				expect(result.isErr()).toBe(true)
 				if (result.isErr()) {
@@ -356,7 +356,7 @@ describe("RegisterOwnerService", () => {
 					cipherEncryptResult: err(cryptoErr),
 				})
 
-				const result = await service.execute({ signal: new AbortController().signal }, makeValidIndividualRequest())
+				const result = await service.execute({ signal: new AbortController().signal, actor: null }, makeValidIndividualRequest())
 
 				expect(result.isErr()).toBe(true)
 				if (result.isErr()) {
@@ -372,7 +372,7 @@ describe("RegisterOwnerService", () => {
 					nextSequence: err(seqError),
 				})
 
-				const result = await service.execute({ signal: new AbortController().signal }, makeValidJuristicRequest())
+				const result = await service.execute({ signal: new AbortController().signal, actor: null }, makeValidJuristicRequest())
 
 				expect(result.isErr()).toBe(true)
 				if (result.isErr()) {

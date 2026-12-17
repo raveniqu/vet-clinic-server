@@ -1,6 +1,7 @@
 import { getLogger } from "@logtape/logtape"
 
 import { createApp } from "src/app"
+import { createAuthModule } from "src/module/auth"
 import { createEmergencyRegistrationModule } from "src/module/emergency-registration"
 import { createOwnerModule } from "src/module/owner"
 import { createPetModule } from "src/module/pet"
@@ -34,6 +35,17 @@ if (dbReady.isErr()) {
 
 const clock = { now: () => new Date() }
 
+const cookieOptions = {
+	secure: conf.NODE_ENV === "production",
+	domain: conf.COOKIE_DOMAIN,
+}
+
+const authModule = createAuthModule({
+	users: conf.AUTH_USERS,
+	clock: clock,
+	cookieOptions: cookieOptions,
+})
+
 const ownerModule = createOwnerModule({
 	rwDb: db.rw,
 	roDb: db.ro,
@@ -56,6 +68,14 @@ const emergencyRegistrationModule = createEmergencyRegistrationModule({
 const app = createApp({
 	nodeEnv: conf.NODE_ENV,
 	corsOrigins: conf.CORS_ORIGINS,
+	authGuard: {
+		nodeEnv: conf.NODE_ENV,
+		authEnforce: conf.AUTH_ENFORCE,
+		allowedOrigins: conf.CORS_ORIGINS,
+		cookieOptions: cookieOptions,
+		authenticateSession: authModule.authenticateSession,
+	},
+	authRoutes: authModule.routes,
 	ownerRoutes: ownerModule.routes,
 	petRoutes: petModule.routes,
 	emergencyRegistrationRoutes: emergencyRegistrationModule.routes,
@@ -86,6 +106,7 @@ async function gracefulShutdown(signal: string) {
 	}, 11_000)
 
 	await app.stop()
+	authModule.close()
 	await db.destroy()
 	clearTimeout(timer)
 

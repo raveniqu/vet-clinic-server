@@ -304,6 +304,16 @@ DATABASE_PREPARE=true
 # TAX_ID_HMAC_KEY: >= 64 hex chars (>= 32 bytes, HMAC-SHA256 blind index)
 TAX_ID_ENCRYPTION_KEY=<64-hex-chars>
 TAX_ID_HMAC_KEY=<64-hex-chars>
+
+# Session Authentication (ADR-0008):
+# Generate Argon2id hash:
+#   bun -e 'console.log(Bun.password.hashSync("YOUR_PASSWORD", { algorithm: "argon2id" }))'
+# Encode JSON array:
+#   bun -e 'console.log(Buffer.from(JSON.stringify([{id:1,username:"admin",full_name:"Clinic Admin",role:"ADMIN",password_hash:"$argon2id$..."}])).toString("base64"))'
+# Note: COOKIE_DOMAIN is required when NODE_ENV=production (.ts.net is on the Public Suffix List, so use full hostname/tailnet domain).
+AUTH_ENFORCE=false
+COOKIE_DOMAIN=<your-cookie-domain>
+AUTH_USERS_BASE64=<base64-json-staff-users>
 ```
 
 Operational notes from the codebase:
@@ -329,7 +339,7 @@ Operational notes from the codebase:
    ```
 
    **Pass:** returns your VPS IP or Cloudflare proxy IPs (not empty / `NXDOMAIN`).
-3. **Environment completeness:** Confirm in Dokploy's **Environment** tab that `DATABASE_RW_URL`, `DATABASE_RO_URL`, `TAX_ID_ENCRYPTION_KEY` (64 hex chars), `TAX_ID_HMAC_KEY` (≥ 64 hex chars), `CORS_ORIGINS`, `PORT=3000`, and `NODE_ENV=production` are all saved (no blank values or unreplaced `<...>` placeholders).
+3. **Environment completeness:** Confirm in Dokploy's **Environment** tab that `DATABASE_RW_URL`, `DATABASE_RO_URL`, `TAX_ID_ENCRYPTION_KEY` (64 hex chars), `TAX_ID_HMAC_KEY` (≥ 64 hex chars), `CORS_ORIGINS`, `AUTH_ENFORCE`, `COOKIE_DOMAIN`, `AUTH_USERS_BASE64`, `PORT=3000`, and `NODE_ENV=production` are all saved (no blank values or unreplaced `<...>` placeholders).
 4. **API key listed:** Dokploy → **Settings → Profile → API/CLI Keys** shows the key you plan to use as active. (Do not click **Deploy** yet — the GHCR image does not exist until Step 6.)
 
 ---

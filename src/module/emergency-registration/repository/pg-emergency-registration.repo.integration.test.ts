@@ -21,7 +21,7 @@ const TEST_HMAC_KEY = new Uint8Array(32).fill(0x22)
 const FIXED_NOW = "2026-12-11T10:00:00.000Z"
 
 function makeCtx(): RequestContext {
-	return { signal: new AbortController().signal }
+	return { signal: new AbortController().signal, actor: null }
 }
 
 function makeService(nextLetters = "AB") {

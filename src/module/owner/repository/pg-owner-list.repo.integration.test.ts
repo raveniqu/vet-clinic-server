@@ -38,7 +38,7 @@ function createRegisterService(nowIso: string) {
 }
 
 function makeCtx(): RequestContext {
-	return { signal: new AbortController().signal }
+	return { signal: new AbortController().signal, actor: null }
 }
 
 function makeFilter(overrides?: Partial<OwnerListFilter>): OwnerListFilter {
@@ -506,7 +506,7 @@ describe("PgOwnerReadRepository.listActive (Postgres integration)", () => {
 			controller.abort("client closed")
 
 			const repo = new PgOwnerReadRepository(roDb)
-			const result = await repo.listActive({ signal: controller.signal }, makeFilter())
+			const result = await repo.listActive({ signal: controller.signal, actor: null }, makeFilter())
 
 			expect(result.isErr()).toBe(true)
 			if (result.isErr()) {

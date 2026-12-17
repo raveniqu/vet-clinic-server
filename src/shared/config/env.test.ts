@@ -4,6 +4,28 @@ import { loadConfig } from "./env"
 
 const VALID_32B_KEY = Buffer.alloc(32, 0xab).toString("hex")
 const VALID_64B_KEY = Buffer.alloc(64, 0xcd).toString("hex")
+const SAMPLE_ARGON2ID_HASH = "$argon2id$v=19$m=65536,t=2,p=1$wx4gHD12bI0ehl4mLHCnOoLN7AWry8259JAkd5lzgLQ$OwYmX/JvsdT54rJGRHE+JXnDr+pJyv5TXMT0d3F/ngE"
+
+function encodeAuthUsers(value: unknown): string {
+	return Buffer.from(JSON.stringify(value), "utf8").toString("base64")
+}
+
+const VALID_AUTH_USERS_BASE64 = encodeAuthUsers([
+	{
+		id: 1,
+		username: "Admin.User",
+		full_name: "Somchai Jaidee",
+		role: "ADMIN",
+		password_hash: SAMPLE_ARGON2ID_HASH,
+	},
+	{
+		id: 2,
+		username: "  Reception.One ",
+		full_name: "  Suda Rakthai ",
+		role: "RECEPTIONIST",
+		password_hash: SAMPLE_ARGON2ID_HASH,
+	},
+])
 
 function makeRawEnv(overrides: Record<string, string | undefined>): Record<string, string | undefined> {
 	return {
@@ -14,6 +36,7 @@ function makeRawEnv(overrides: Record<string, string | undefined>): Record<strin
 		DATABASE_RW_URL: "postgres://user:pass@localhost:5432/vet_clinic_test",
 		TAX_ID_ENCRYPTION_KEY: VALID_32B_KEY,
 		TAX_ID_HMAC_KEY: VALID_32B_KEY,
+		AUTH_USERS_BASE64: VALID_AUTH_USERS_BASE64,
 		...overrides,
 	}
 }
@@ -75,6 +98,161 @@ describe("loadConfig", () => {
 				const key31 = Buffer.alloc(31, 0x22).toString("hex")
 
 				expect(() => loadConfig(makeRawEnv({ TAX_ID_HMAC_KEY: key31 }))).toThrow(/TAX_ID_HMAC_KEY/)
+			})
+		})
+	})
+
+	describe("Auth and CORS configuration", () => {
+		describe("Happy cases", () => {
+			test("decodes and normalizes valid AUTH_USERS_BASE64 and defaults AUTH_ENFORCE to false", () => {
+				const config = loadConfig(makeRawEnv({}))
+
+				expect(config.AUTH_ENFORCE).toBe(false)
+				expect(config.COOKIE_DOMAIN).toBeNull()
+				expect(config.AUTH_USERS).toEqual([
+					{
+						id: 1,
+						username: "admin.user",
+						fullName: "Somchai Jaidee",
+						role: "ADMIN",
+						passwordHash: SAMPLE_ARGON2ID_HASH,
+					},
+					{
+						id: 2,
+						username: "reception.one",
+						fullName: "Suda Rakthai",
+						role: "RECEPTIONIST",
+						passwordHash: SAMPLE_ARGON2ID_HASH,
+					},
+				])
+			})
+
+			test("coerces AUTH_ENFORCE=true and parses multiple CORS_ORIGINS", () => {
+				const config = loadConfig(
+					makeRawEnv({
+						AUTH_ENFORCE: "true",
+						CORS_ORIGINS: "http://localhost:5173, https://clinic.example.com",
+					})
+				)
+
+				expect(config.AUTH_ENFORCE).toBe(true)
+				expect(config.CORS_ORIGINS).toEqual(["http://localhost:5173", "https://clinic.example.com"])
+			})
+
+			test("accepts valid custom Argon2id cost parameters (m, t, p)", () => {
+				const customHash = "$argon2id$v=19$m=32768,t=4,p=2$wx4gHD12bI0ehl4mLHCnOo$OwYmX/JvsdT54rJGRHE+JXnDr+pJyv5TXMT0d3F/ngE"
+				const config = loadConfig(
+					makeRawEnv({
+						AUTH_USERS_BASE64: encodeAuthUsers([{ id: 1, username: "custom", full_name: "Custom", role: "ADMIN", password_hash: customHash }]),
+					})
+				)
+				expect(config.AUTH_USERS[0]?.passwordHash).toBe(customHash)
+			})
+
+			test("requires and validates COOKIE_DOMAIN in production while ignoring in development and test", () => {
+				const prodSubdomain = loadConfig(
+					makeRawEnv({
+						NODE_ENV: "production",
+						COOKIE_DOMAIN: " .example.com ",
+					})
+				)
+				expect(prodSubdomain.COOKIE_DOMAIN).toBe(".example.com")
+
+				const prodHost = loadConfig(
+					makeRawEnv({
+						NODE_ENV: "production",
+						COOKIE_DOMAIN: "api.clinic.example.com",
+					})
+				)
+				expect(prodHost.COOKIE_DOMAIN).toBe("api.clinic.example.com")
+
+				const devConfig = loadConfig(
+					makeRawEnv({
+						NODE_ENV: "development",
+						COOKIE_DOMAIN: "ignored-in-dev",
+					})
+				)
+				expect(devConfig.COOKIE_DOMAIN).toBeNull()
+			})
+		})
+
+		describe("Exception cases", () => {
+			test("rejects wildcard or empty or malformed CORS_ORIGINS", () => {
+				for (const bad of ["*", "http://localhost:5173,*", "", "   ", "http://localhost:5173/", "ftp://localhost:5173", "not-a-url"]) {
+					expect(() => loadConfig(makeRawEnv({ CORS_ORIGINS: bad }))).toThrow(/CORS_ORIGINS/)
+				}
+			})
+
+			test("throws in production when COOKIE_DOMAIN is missing, empty, or malformed", () => {
+				for (const bad of [
+					undefined,
+					"",
+					"   ",
+					"https://example.com",
+					"example.com:3000",
+					"example.com/path",
+					"*.example.com",
+					"localhost",
+					"example..com",
+					"example.com.",
+				]) {
+					expect(() => loadConfig(makeRawEnv({ NODE_ENV: "production", COOKIE_DOMAIN: bad }))).toThrow(/COOKIE_DOMAIN/)
+				}
+			})
+
+			test("throws on invalid AUTH_USERS_BASE64 encoding or JSON", () => {
+				expect(() => loadConfig(makeRawEnv({ AUTH_USERS_BASE64: undefined }))).toThrow()
+				expect(() => loadConfig(makeRawEnv({ AUTH_USERS_BASE64: "" }))).toThrow()
+				expect(() => loadConfig(makeRawEnv({ AUTH_USERS_BASE64: "not valid base64!" }))).toThrow(/AUTH_USERS_BASE64/)
+				expect(() => loadConfig(makeRawEnv({ AUTH_USERS_BASE64: Buffer.from("{bad json").toString("base64") }))).toThrow(/AUTH_USERS_BASE64/)
+				expect(() => loadConfig(makeRawEnv({ AUTH_USERS_BASE64: encodeAuthUsers([]) }))).toThrow(/AUTH_USERS_BASE64/)
+			})
+
+			test("throws on invalid staff user entries (duplicate id/username, invalid role, non-argon2id hash, extra props)", () => {
+				const badPayloads: unknown[] = [
+					[{ id: 0, username: "a", full_name: "A", role: "ADMIN", password_hash: SAMPLE_ARGON2ID_HASH }],
+					[{ id: 1.5, username: "a", full_name: "A", role: "ADMIN", password_hash: SAMPLE_ARGON2ID_HASH }],
+					[{ id: Number.MAX_SAFE_INTEGER + 1, username: "a", full_name: "A", role: "ADMIN", password_hash: SAMPLE_ARGON2ID_HASH }],
+					[
+						{ id: 1, username: "a", full_name: "A", role: "ADMIN", password_hash: SAMPLE_ARGON2ID_HASH },
+						{ id: 1, username: "b", full_name: "B", role: "RECEPTIONIST", password_hash: SAMPLE_ARGON2ID_HASH },
+					],
+					[
+						{ id: 1, username: "Alice", full_name: "A", role: "ADMIN", password_hash: SAMPLE_ARGON2ID_HASH },
+						{ id: 2, username: " alice ", full_name: "B", role: "RECEPTIONIST", password_hash: SAMPLE_ARGON2ID_HASH },
+					],
+					[{ id: 1, username: "   ", full_name: "A", role: "ADMIN", password_hash: SAMPLE_ARGON2ID_HASH }],
+					[{ id: 1, username: "a", full_name: "   ", role: "ADMIN", password_hash: SAMPLE_ARGON2ID_HASH }],
+					[{ id: 1, username: "a", full_name: "A", role: "VET", password_hash: SAMPLE_ARGON2ID_HASH }],
+					[{ id: 1, username: "a", full_name: "A", role: "ADMIN", password_hash: "$2b$10$notargon2id" }],
+					[{ id: 1, username: "a", full_name: "A", role: "ADMIN", password_hash: "$argon2id$" }],
+					[{ id: 1, username: "a", full_name: "A", role: "ADMIN", password_hash: "$argon2id$not-a-real-hash" }],
+					[
+						{
+							id: 1,
+							username: "a",
+							full_name: "A",
+							role: "ADMIN",
+							password_hash: "$argon2id$v=18$m=65536,t=2,p=1$wx4gHD12bI0ehl4mLHCnOo$OwYmX/JvsdT54rJGRHE+JXnDr+pJyv5TXMT0d3F/ngE",
+						},
+					],
+					[
+						{
+							id: 1,
+							username: "a",
+							full_name: "A",
+							role: "ADMIN",
+							password_hash: "$argon2id$v=19$m=0,t=2,p=1$wx4gHD12bI0ehl4mLHCnOo$OwYmX/JvsdT54rJGRHE+JXnDr+pJyv5TXMT0d3F/ngE",
+						},
+					],
+					[{ id: 1, username: "a", full_name: "A", role: "ADMIN", password_hash: "$argon2id$v=19$m=65536,t=2,p=1$short$short" }],
+					[{ id: 1, username: "a".repeat(129), full_name: "A", role: "ADMIN", password_hash: SAMPLE_ARGON2ID_HASH }],
+					[{ id: 1, username: "a", full_name: "A", role: "ADMIN", password_hash: SAMPLE_ARGON2ID_HASH, extra: true }],
+				]
+
+				for (const payload of badPayloads) {
+					expect(() => loadConfig(makeRawEnv({ AUTH_USERS_BASE64: encodeAuthUsers(payload) }))).toThrow(/AUTH_USERS_BASE64/)
+				}
 			})
 		})
 	})
