@@ -8,9 +8,9 @@ import type { PresetStaffUserConfig } from "src/shared/config/env"
 import type { SessionCookieOptions } from "src/shared/http/session-cookie"
 import { BunPasswordHasher } from "./bun-password-hasher"
 import { CryptoTokenGenerator } from "./crypto-token-generator"
-import type { UserStore } from "./domain/auth-ports"
+import type { UserRepository } from "./domain/auth-ports"
 import { createAuthModule } from "./index"
-import { NodeCacheSessionStore } from "./repository/node-cache-session.store"
+import { SessionNodeCacheRepository } from "./repository/session-node-cache.repo"
 import { createAuthRoutes } from "./routes"
 import { AuthenticateSessionService } from "./use-case/command/authenticate-session/authenticate-session.service"
 import { LoginService } from "./use-case/command/login/login.service"
@@ -131,6 +131,7 @@ describe("Auth routes (/api/v1/auth/*)", () => {
 							body: JSON.stringify({
 								username: "  SoMcHaI.AdMiN  ",
 								password: TEST_PASSWORD,
+								remember_me: false,
 							}),
 						})
 					)
@@ -198,7 +199,7 @@ describe("Auth routes (/api/v1/auth/*)", () => {
 						new Request("http://localhost/api/v1/auth/login", {
 							method: "POST",
 							headers: { "content-type": "application/json" },
-							body: JSON.stringify({ username: "somchai.admin", password: TEST_PASSWORD }),
+							body: JSON.stringify({ username: "somchai.admin", password: TEST_PASSWORD, remember_me: false }),
 						})
 					)
 					const cookie1 = extractSessionCookiePair(login1.headers.get("set-cookie"))
@@ -208,7 +209,7 @@ describe("Auth routes (/api/v1/auth/*)", () => {
 						new Request("http://localhost/api/v1/auth/login", {
 							method: "POST",
 							headers: { "content-type": "application/json" },
-							body: JSON.stringify({ username: "somchai.admin", password: TEST_PASSWORD }),
+							body: JSON.stringify({ username: "somchai.admin", password: TEST_PASSWORD, remember_me: false }),
 						})
 					)
 					const cookie2 = extractSessionCookiePair(login2.headers.get("set-cookie"))
@@ -223,7 +224,7 @@ describe("Auth routes (/api/v1/auth/*)", () => {
 						new Request("http://localhost/api/v1/auth/login", {
 							method: "POST",
 							headers: { "content-type": "application/json", cookie: cookie1 },
-							body: JSON.stringify({ username: "somchai.admin", password: TEST_PASSWORD }),
+							body: JSON.stringify({ username: "somchai.admin", password: TEST_PASSWORD, remember_me: false }),
 						})
 					)
 					const cookie3 = extractSessionCookiePair(login3.headers.get("set-cookie"))
@@ -243,10 +244,11 @@ describe("Auth routes (/api/v1/auth/*)", () => {
 				try {
 					const badBodies: string[] = [
 						"{bad",
-						JSON.stringify({ username: "somchai.admin" }),
-						JSON.stringify({ password: TEST_PASSWORD }),
-						JSON.stringify({ username: "somchai.admin", password: TEST_PASSWORD, extra_field: true }),
-						JSON.stringify({ username: "somchai.admin", password: "a".repeat(257) }),
+						JSON.stringify({ username: "somchai.admin", remember_me: false }),
+						JSON.stringify({ password: TEST_PASSWORD, remember_me: false }),
+						JSON.stringify({ username: "somchai.admin", password: TEST_PASSWORD }),
+						JSON.stringify({ username: "somchai.admin", password: TEST_PASSWORD, remember_me: false, extra_field: true }),
+						JSON.stringify({ username: "somchai.admin", password: "a".repeat(257), remember_me: false }),
 					]
 
 					for (const body of badBodies) {
@@ -274,7 +276,7 @@ describe("Auth routes (/api/v1/auth/*)", () => {
 						new Request("http://localhost/api/v1/auth/login", {
 							method: "POST",
 							headers: { "content-type": "application/json" },
-							body: JSON.stringify({ username: "somchai.admin", password: TEST_PASSWORD }),
+							body: JSON.stringify({ username: "somchai.admin", password: TEST_PASSWORD, remember_me: false }),
 						})
 					)
 					const existingCookie = extractSessionCookiePair(validLogin.headers.get("set-cookie"))
@@ -283,7 +285,7 @@ describe("Auth routes (/api/v1/auth/*)", () => {
 						new Request("http://localhost/api/v1/auth/login", {
 							method: "POST",
 							headers: { "content-type": "application/json", cookie: existingCookie },
-							body: JSON.stringify({ username: "mistyped-password-as-username", password: "wrong" }),
+							body: JSON.stringify({ username: "mistyped-password-as-username", password: "wrong", remember_me: false }),
 						})
 					)
 					expect(unknownRes.status).toBe(401)
@@ -294,7 +296,7 @@ describe("Auth routes (/api/v1/auth/*)", () => {
 						new Request("http://localhost/api/v1/auth/login", {
 							method: "POST",
 							headers: { "content-type": "application/json" },
-							body: JSON.stringify({ username: "somchai.admin", password: TEST_PASSWORD.trim() }),
+							body: JSON.stringify({ username: "somchai.admin", password: TEST_PASSWORD.trim(), remember_me: false }),
 						})
 					)
 					expect(wrongPassRes.status).toBe(401)
@@ -333,7 +335,7 @@ describe("Auth routes (/api/v1/auth/*)", () => {
 						new Request("http://localhost/api/v1/auth/login", {
 							method: "POST",
 							headers: { "content-type": "application/json" },
-							body: JSON.stringify({ username: "somchai.admin", password: TEST_PASSWORD }),
+							body: JSON.stringify({ username: "somchai.admin", password: TEST_PASSWORD, remember_me: false }),
 						})
 					)
 					expect(first.status).toBe(204)
@@ -342,7 +344,7 @@ describe("Auth routes (/api/v1/auth/*)", () => {
 						new Request("http://localhost/api/v1/auth/login", {
 							method: "POST",
 							headers: { "content-type": "application/json" },
-							body: JSON.stringify({ username: "suda.rec", password: TEST_PASSWORD }),
+							body: JSON.stringify({ username: "suda.rec", password: TEST_PASSWORD, remember_me: false }),
 						})
 					)
 					expect(overflow.status).toBe(500)
@@ -364,7 +366,7 @@ describe("Auth routes (/api/v1/auth/*)", () => {
 						new Request("http://localhost/api/v1/auth/login", {
 							method: "POST",
 							headers: { "content-type": "application/json" },
-							body: JSON.stringify({ username: "somchai.admin", password: TEST_PASSWORD }),
+							body: JSON.stringify({ username: "somchai.admin", password: TEST_PASSWORD, remember_me: false }),
 						})
 					)
 					const cookie = extractSessionCookiePair(loginRes.headers.get("set-cookie"))
@@ -409,7 +411,7 @@ describe("Auth routes (/api/v1/auth/*)", () => {
 						new Request("http://localhost/api/v1/auth/login", {
 							method: "POST",
 							headers: { "content-type": "application/json" },
-							body: JSON.stringify({ username: "somchai.admin", password: TEST_PASSWORD }),
+							body: JSON.stringify({ username: "somchai.admin", password: TEST_PASSWORD, remember_me: false }),
 						})
 					)
 					const cookie = extractSessionCookiePair(loginRes.headers.get("set-cookie"))
@@ -468,10 +470,10 @@ describe("Auth routes (/api/v1/auth/*)", () => {
 			test("deletes orphaned session and clears cookie when user is missing from UserStore", async () => {
 				const { ok } = await import("neverthrow")
 				const clock: Clock = { now: () => new Date(1_700_000_000_000) }
-				const sessionStore = new NodeCacheSessionStore({ maxKeys: 10 })
+				const sessionRepository = new SessionNodeCacheRepository({ maxKeys: 10 })
 				const tokenGenerator = new CryptoTokenGenerator()
 				const passwordHasher = new BunPasswordHasher()
-				const missingOnFindByIdStore: UserStore = {
+				const missingOnFindByIdRepo: UserRepository = {
 					findByUsername: async () =>
 						ok({
 							id: 1,
@@ -482,11 +484,11 @@ describe("Auth routes (/api/v1/auth/*)", () => {
 						}),
 					findById: async () => ok(null),
 				}
-				const authSession = new AuthenticateSessionService(sessionStore, tokenGenerator, clock)
+				const authSession = new AuthenticateSessionService(sessionRepository, tokenGenerator, clock)
 				const routes = createAuthRoutes({
-					loginService: new LoginService(missingOnFindByIdStore, sessionStore, passwordHasher, tokenGenerator, clock),
-					logoutService: new LogoutService(sessionStore, tokenGenerator),
-					getCurrentUserService: new GetCurrentUserService(authSession, missingOnFindByIdStore, sessionStore, tokenGenerator),
+					loginService: new LoginService(missingOnFindByIdRepo, sessionRepository, passwordHasher, tokenGenerator, clock),
+					logoutService: new LogoutService(sessionRepository, tokenGenerator),
+					getCurrentUserService: new GetCurrentUserService(authSession, missingOnFindByIdRepo, sessionRepository, tokenGenerator),
 					cookieOptions: { secure: false, domain: null },
 				})
 				const app = createApp({ nodeEnv: "test", corsOrigins: ["http://localhost:5173"], authRoutes: routes })
@@ -496,7 +498,7 @@ describe("Auth routes (/api/v1/auth/*)", () => {
 						new Request("http://localhost/api/v1/auth/login", {
 							method: "POST",
 							headers: { "content-type": "application/json" },
-							body: JSON.stringify({ username: "somchai.admin", password: TEST_PASSWORD }),
+							body: JSON.stringify({ username: "somchai.admin", password: TEST_PASSWORD, remember_me: false }),
 						})
 					)
 					const cookiePair = extractSessionCookiePair(loginRes.headers.get("set-cookie"))
@@ -507,10 +509,10 @@ describe("Auth routes (/api/v1/auth/*)", () => {
 					expect(meRes.headers.get("set-cookie")).toBe("session_id=; Path=/; HttpOnly; SameSite=Lax; Max-Age=0")
 					expect(await meRes.json()).toEqual({ error_message: "Unauthorized" })
 
-					const stored = await sessionStore.get({ signal: new AbortController().signal, actor: null }, tokenGenerator.hash(rawToken))
+					const stored = await sessionRepository.get({ signal: new AbortController().signal, actor: null }, tokenGenerator.hash(rawToken))
 					expect(stored.isOk() && stored.value === null).toBe(true)
 				} finally {
-					sessionStore.close()
+					sessionRepository.close()
 				}
 			})
 		})

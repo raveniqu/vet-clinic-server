@@ -4,8 +4,8 @@ import { type Result, err, ok } from "neverthrow"
 import type { Clock } from "src/core/clock"
 import { RequestAbortedError, UnauthorizedError, type UnexpectedError } from "src/core/errors"
 import type { RequestContext } from "src/core/request-context"
-import type { PasswordHasher, SessionStore, TokenGenerator, UserStore } from "src/module/auth/domain/auth-ports"
-import { createSessionRecord } from "src/module/auth/domain/session.domain"
+import type { PasswordHasher, SessionRepository, TokenGenerator, UserRepository } from "src/module/auth/domain/auth-ports"
+import { Session } from "src/module/auth/domain/session.domain"
 import { normalizeUsername } from "src/module/auth/domain/staff-user.domain"
 
 export type LoginRequest = {
@@ -32,21 +32,12 @@ const logger = getLogger(["app", "auth"])
 
 export class LoginService implements LoginUseCase {
 	constructor(
-		private readonly userStore: UserStore,
-		private readonly sessionStore: SessionStore,
+		private readonly userRepository: UserRepository,
+		private readonly sessionRepository: SessionRepository,
 		private readonly passwordHasher: PasswordHasher,
 		private readonly tokenGenerator: TokenGenerator,
 		private readonly clock: Clock
 	) {}
-
-	private async rejectUnknownUser(password: string, ipAddress: string): Promise<Result<LoginResult, LoginError>> {
-		const dummyRes = await this.passwordHasher.verifyDummy(password)
-		if (dummyRes.isErr()) {
-			return err(dummyRes.error)
-		}
-		logger.warn("login_failed", { event: "login_failed", ip: ipAddress, reason: "unknown_user" })
-		return err(new UnauthorizedError("Invalid username or password"))
-	}
 
 	async execute(ctx: RequestContext, req: LoginRequest): Promise<Result<LoginResult, LoginError>> {
 		if (ctx.signal.aborted) {
@@ -55,17 +46,17 @@ export class LoginService implements LoginUseCase {
 
 		const normalized = normalizeUsername(req.username)
 		if (normalized.length === 0) {
-			return this.rejectUnknownUser(req.password, req.ipAddress)
+			return this.rejectUnknownUser(req.ipAddress)
 		}
 
-		const userRes = await this.userStore.findByUsername(ctx, normalized)
+		const userRes = await this.userRepository.findByUsername(ctx, normalized)
 		if (userRes.isErr()) {
 			return err(userRes.error)
 		}
 
 		const user = userRes.value
 		if (user === null) {
-			return this.rejectUnknownUser(req.password, req.ipAddress)
+			return this.rejectUnknownUser(req.ipAddress)
 		}
 
 		const verifyRes = await this.passwordHasher.verify(req.password, user.passwordHash)
@@ -88,14 +79,14 @@ export class LoginService implements LoginUseCase {
 		}
 
 		if (req.existingRawToken !== null && req.existingRawToken.length > 0) {
-			const revokeRes = await this.sessionStore.delete(ctx, this.tokenGenerator.hash(req.existingRawToken))
+			const revokeRes = await this.sessionRepository.delete(ctx, this.tokenGenerator.hash(req.existingRawToken))
 			if (revokeRes.isErr()) {
 				return err(revokeRes.error)
 			}
 		}
 
 		const pair = this.tokenGenerator.generate()
-		const record = createSessionRecord(
+		const record = Session.createNew(
 			{
 				userId: user.id,
 				role: user.role,
@@ -106,7 +97,7 @@ export class LoginService implements LoginUseCase {
 			this.clock.now().getTime()
 		)
 
-		const storeRes = await this.sessionStore.set(ctx, pair.tokenHash, record.session, record.ttlSeconds)
+		const storeRes = await this.sessionRepository.set(ctx, pair.tokenHash, record.session, record.ttlSeconds)
 		if (storeRes.isErr()) {
 			return err(storeRes.error)
 		}
@@ -123,5 +114,10 @@ export class LoginService implements LoginUseCase {
 			rawToken: pair.rawToken,
 			rememberMe: req.rememberMe,
 		})
+	}
+
+	private rejectUnknownUser(ipAddress: string): Result<LoginResult, LoginError> {
+		logger.warn("login_failed", { event: "login_failed", ip: ipAddress, reason: "unknown_user" })
+		return err(new UnauthorizedError("Invalid username or password"))
 	}
 }

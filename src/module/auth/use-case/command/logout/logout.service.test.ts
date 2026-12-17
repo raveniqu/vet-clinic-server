@@ -3,8 +3,8 @@ import { err, ok } from "neverthrow"
 
 import { RequestAbortedError, UnexpectedError } from "src/core/errors"
 import type { RequestContext } from "src/core/request-context"
-import type { SessionStore, TokenGenerator } from "src/module/auth/domain/auth-ports"
-import type { SessionData } from "src/module/auth/domain/session.domain"
+import type { SessionRepository, TokenGenerator } from "src/module/auth/domain/auth-ports"
+import { Session } from "src/module/auth/domain/session.domain"
 import { LogoutService } from "./logout.service"
 
 function makeCtx(aborted: boolean): RequestContext {
@@ -15,7 +15,7 @@ function makeCtx(aborted: boolean): RequestContext {
 	return { signal: controller.signal, actor: null }
 }
 
-const SAMPLE_SESSION: SessionData = {
+const SAMPLE_SESSION = Session.fromRecord({
 	userId: 1,
 	role: "ADMIN",
 	rememberMe: false,
@@ -23,7 +23,7 @@ const SAMPLE_SESSION: SessionData = {
 	lastActiveAt: 1_700_000_000_000,
 	ipAddress: "127.0.0.1",
 	userAgent: "ua",
-}
+})
 
 const tokenGenerator: TokenGenerator = {
 	generate: () => ({ rawToken: "sess_1", tokenHash: "hash_1" }),
@@ -35,14 +35,14 @@ describe("LogoutService", () => {
 		describe("Happy cases", () => {
 			test("deletes existing session and succeeds idempotently when token is null or missing", async () => {
 				const delMock = mock(async () => ok(undefined))
-				const store: SessionStore = {
+				const repo: SessionRepository = {
 					set: async () => ok(undefined),
 					get: async (_ctx, hash) => ok(hash === "hash_live" ? SAMPLE_SESSION : null),
-					touch: async () => ok(true),
+					refreshIfExists: async () => ok(true),
 					delete: delMock,
 					close: () => {},
 				}
-				const service = new LogoutService(store, tokenGenerator)
+				const service = new LogoutService(repo, tokenGenerator)
 
 				expect((await service.execute(makeCtx(false), { rawToken: null, ipAddress: "unknown" })).isOk()).toBe(true)
 				expect((await service.execute(makeCtx(false), { rawToken: "missing", ipAddress: "unknown" })).isOk()).toBe(true)
@@ -55,37 +55,37 @@ describe("LogoutService", () => {
 
 		describe("Exception cases", () => {
 			test("returns RequestAbortedError when signal is aborted", async () => {
-				const store: SessionStore = {
+				const repo: SessionRepository = {
 					set: async () => ok(undefined),
 					get: async () => ok(null),
-					touch: async () => ok(true),
+					refreshIfExists: async () => ok(true),
 					delete: async () => ok(undefined),
 					close: () => {},
 				}
-				const res = await new LogoutService(store, tokenGenerator).execute(makeCtx(true), { rawToken: "live", ipAddress: "unknown" })
+				const res = await new LogoutService(repo, tokenGenerator).execute(makeCtx(true), { rawToken: "live", ipAddress: "unknown" })
 				expect(res.isErr() && res.error instanceof RequestAbortedError).toBe(true)
 			})
 
-			test("propagates UnexpectedError from sessionStore.get and sessionStore.delete", async () => {
+			test("propagates UnexpectedError from sessionRepository.get and sessionRepository.delete", async () => {
 				const boom = new UnexpectedError("boom", null)
-				const getFailStore: SessionStore = {
+				const getFailRepo: SessionRepository = {
 					set: async () => ok(undefined),
 					get: async () => err(boom),
-					touch: async () => ok(true),
+					refreshIfExists: async () => ok(true),
 					delete: async () => ok(undefined),
 					close: () => {},
 				}
-				const r1 = await new LogoutService(getFailStore, tokenGenerator).execute(makeCtx(false), { rawToken: "live", ipAddress: "unknown" })
+				const r1 = await new LogoutService(getFailRepo, tokenGenerator).execute(makeCtx(false), { rawToken: "live", ipAddress: "unknown" })
 				expect(r1.isErr() && r1.error === boom).toBe(true)
 
-				const delFailStore: SessionStore = {
+				const delFailRepo: SessionRepository = {
 					set: async () => ok(undefined),
 					get: async () => ok(SAMPLE_SESSION),
-					touch: async () => ok(true),
+					refreshIfExists: async () => ok(true),
 					delete: async () => err(boom),
 					close: () => {},
 				}
-				const r2 = await new LogoutService(delFailStore, tokenGenerator).execute(makeCtx(false), { rawToken: "live", ipAddress: "unknown" })
+				const r2 = await new LogoutService(delFailRepo, tokenGenerator).execute(makeCtx(false), { rawToken: "live", ipAddress: "unknown" })
 				expect(r2.isErr() && r2.error === boom).toBe(true)
 			})
 		})

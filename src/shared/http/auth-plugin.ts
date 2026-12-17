@@ -7,7 +7,7 @@ import type { AuthenticatedActor, RequestContext } from "src/core/request-contex
 import type { AppEnvConfig } from "src/shared/config/env"
 import { extractClientIp } from "src/shared/http/client-ip"
 import type { ErrorResponseBody } from "src/shared/http/error-plugin"
-import { type SessionCookieOptions, formatClearSessionCookie, parseSessionCookie } from "src/shared/http/session-cookie"
+import { type SessionCookieOptions, buildClearCookieSessionId, parseSessionCookie } from "src/shared/http/session-cookie"
 
 export type SessionAuthenticator = {
 	execute(ctx: RequestContext, req: { readonly rawToken: string }): Promise<Result<AuthenticatedActor, UnauthorizedError | RequestAbortedError | UnexpectedError>>
@@ -23,23 +23,6 @@ export type AuthGuardDeps = {
 
 const STATE_CHANGING_METHODS = new Set(["POST", "PUT", "PATCH", "DELETE"])
 const logger = getLogger(["app", "auth"])
-
-function normalizePathname(pathname: string): string {
-	if (pathname.length > 1 && pathname.endsWith("/")) {
-		return pathname.slice(0, -1)
-	}
-	return pathname
-}
-
-function isPublicAllowlisted(method: string, normalizedPath: string): boolean {
-	if ((method === "GET" || method === "HEAD") && normalizedPath === "/api/v1/health") {
-		return true
-	}
-	if (method === "POST" && (normalizedPath === "/api/v1/auth/login" || normalizedPath === "/api/v1/auth/logout")) {
-		return true
-	}
-	return false
-}
 
 export function newAuthPlugin(guard?: AuthGuardDeps) {
 	const base = new Elysia({ name: "auth-context" }).derive({ as: "global" }, ({ request }) => {
@@ -75,7 +58,7 @@ export function newAuthPlugin(guard?: AuthGuardDeps) {
 		const mustEnforce = guard.authEnforce || ((method === "GET" || method === "HEAD") && normalizedPath === "/api/v1/auth/me")
 		const parsedCookie = parseSessionCookie(context.request.headers.get("cookie"))
 
-		if (!parsedCookie.present) {
+		if (!parsedCookie.exist) {
 			if (mustEnforce) {
 				context.set.status = 401
 				return { error_message: "Unauthorized" }
@@ -101,7 +84,7 @@ export function newAuthPlugin(guard?: AuthGuardDeps) {
 
 		const error = authRes.error
 		if (error instanceof UnauthorizedError) {
-			context.set.headers["set-cookie"] = formatClearSessionCookie(guard.cookieOptions)
+			context.set.headers["set-cookie"] = buildClearCookieSessionId(guard.cookieOptions)
 			context.set.status = 401
 			return { error_message: "Unauthorized" }
 		}
@@ -119,4 +102,21 @@ export function newAuthPlugin(guard?: AuthGuardDeps) {
 		context.set.status = 500
 		return { error_message: "Internal Server Error" }
 	})
+}
+
+function normalizePathname(pathname: string): string {
+	if (pathname.length > 1 && pathname.endsWith("/")) {
+		return pathname.slice(0, -1)
+	}
+	return pathname
+}
+
+function isPublicAllowlisted(method: string, normalizedPath: string): boolean {
+	if ((method === "GET" || method === "HEAD") && normalizedPath === "/api/v1/health") {
+		return true
+	}
+	if (method === "POST" && (normalizedPath === "/api/v1/auth/login" || normalizedPath === "/api/v1/auth/logout")) {
+		return true
+	}
+	return false
 }

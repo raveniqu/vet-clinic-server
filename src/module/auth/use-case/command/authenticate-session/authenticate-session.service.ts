@@ -3,8 +3,7 @@ import { type Result, err, ok } from "neverthrow"
 import type { Clock } from "src/core/clock"
 import { RequestAbortedError, UnauthorizedError, type UnexpectedError } from "src/core/errors"
 import type { AuthenticatedActor, RequestContext } from "src/core/request-context"
-import type { SessionStore, TokenGenerator } from "src/module/auth/domain/auth-ports"
-import { evaluateAndRefreshSession } from "src/module/auth/domain/session.domain"
+import type { SessionRepository, TokenGenerator } from "src/module/auth/domain/auth-ports"
 
 export type AuthenticateSessionRequest = {
 	readonly rawToken: string
@@ -18,7 +17,7 @@ export interface AuthenticateSessionUseCase {
 
 export class AuthenticateSessionService implements AuthenticateSessionUseCase {
 	constructor(
-		private readonly sessionStore: SessionStore,
+		private readonly sessionRepository: SessionRepository,
 		private readonly tokenGenerator: TokenGenerator,
 		private readonly clock: Clock
 	) {}
@@ -33,7 +32,7 @@ export class AuthenticateSessionService implements AuthenticateSessionUseCase {
 		}
 
 		const tokenHash = this.tokenGenerator.hash(req.rawToken)
-		const sessionRes = await this.sessionStore.get(ctx, tokenHash)
+		const sessionRes = await this.sessionRepository.get(ctx, tokenHash)
 		if (sessionRes.isErr()) {
 			return err(sessionRes.error)
 		}
@@ -43,20 +42,20 @@ export class AuthenticateSessionService implements AuthenticateSessionUseCase {
 			return err(new UnauthorizedError("Unauthorized"))
 		}
 
-		const outcome = evaluateAndRefreshSession(session, this.clock.now().getTime())
+		const outcome = session.evaluateAndCalculateTtl(this.clock.now().getTime())
 		if (outcome.status === "expired") {
-			const deleteRes = await this.sessionStore.delete(ctx, tokenHash)
+			const deleteRes = await this.sessionRepository.delete(ctx, tokenHash)
 			if (deleteRes.isErr()) {
 				return err(deleteRes.error)
 			}
 			return err(new UnauthorizedError("Unauthorized"))
 		}
 
-		const touchRes = await this.sessionStore.touch(ctx, tokenHash, outcome.session, outcome.ttlSeconds)
-		if (touchRes.isErr()) {
-			return err(touchRes.error)
+		const refreshRes = await this.sessionRepository.refreshIfExists(ctx, tokenHash, outcome.session, outcome.ttlSeconds)
+		if (refreshRes.isErr()) {
+			return err(refreshRes.error)
 		}
-		if (!touchRes.value) {
+		if (!refreshRes.value) {
 			return err(new UnauthorizedError("Unauthorized"))
 		}
 

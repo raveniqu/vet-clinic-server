@@ -6,7 +6,7 @@ export const LoginBodySchema = t.Object(
 	{
 		username: t.String({ minLength: 1, maxLength: 128 }),
 		password: t.String({ minLength: 1, maxLength: 256 }),
-		remember_me: t.Optional(t.Boolean()),
+		remember_me: t.Boolean(),
 	},
 	{ additionalProperties: false }
 )

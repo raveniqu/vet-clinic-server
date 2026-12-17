@@ -3,7 +3,7 @@ import { err, ok } from "neverthrow"
 
 import { RequestAbortedError, UnauthorizedError, UnexpectedError } from "src/core/errors"
 import type { AuthenticatedActor, RequestContext } from "src/core/request-context"
-import type { SessionStore, TokenGenerator, UserStore } from "src/module/auth/domain/auth-ports"
+import type { SessionRepository, TokenGenerator, UserRepository } from "src/module/auth/domain/auth-ports"
 import type { AuthenticateSessionUseCase } from "src/module/auth/use-case/command/authenticate-session/authenticate-session.service"
 import { GetCurrentUserService } from "./get-current-user.service"
 
@@ -26,21 +26,22 @@ describe("GetCurrentUserService", () => {
 			test("uses ctx.actor directly without re-authenticating session when guard already populated actor", async () => {
 				const authMock = mock(async () => ok({ userId: 1, role: "ADMIN" as const }))
 				const authUseCase: AuthenticateSessionUseCase = { execute: authMock }
-				const userStore: UserStore = {
+				const userRepository: UserRepository = {
 					findByUsername: async () => ok(null),
 					findById: async () => ok({ id: 2, username: "suda.rec", fullName: "สุดา", role: "RECEPTIONIST", passwordHash: "h" }),
 				}
-				const sessionStore: SessionStore = {
+				const sessionRepository: SessionRepository = {
 					set: async () => ok(undefined),
 					get: async () => ok(null),
-					touch: async () => ok(true),
+					refreshIfExists: async () => ok(true),
 					delete: async () => ok(undefined),
 					close: () => {},
 				}
 
-				const res = await new GetCurrentUserService(authUseCase, userStore, sessionStore, tokenGenerator).execute(makeCtx(false, { userId: 2, role: "RECEPTIONIST" }), {
-					rawToken: "sess_tok",
-				})
+				const res = await new GetCurrentUserService(authUseCase, userRepository, sessionRepository, tokenGenerator).execute(
+					makeCtx(false, { userId: 2, role: "RECEPTIONIST" }),
+					{ rawToken: "sess_tok" }
+				)
 
 				expect(res.isOk()).toBe(true)
 				if (res.isOk()) {
@@ -56,18 +57,18 @@ describe("GetCurrentUserService", () => {
 				const authUseCase: AuthenticateSessionUseCase = {
 					execute: async () => ok({ userId: 99, role: "ADMIN" }),
 				}
-				const userStore: UserStore = {
+				const userRepository: UserRepository = {
 					findByUsername: async () => ok(null),
 					findById: async () => ok(null),
 				}
-				const sessionStore: SessionStore = {
+				const sessionRepository: SessionRepository = {
 					set: async () => ok(undefined),
 					get: async () => ok(null),
-					touch: async () => ok(true),
+					refreshIfExists: async () => ok(true),
 					delete: delMock,
 					close: () => {},
 				}
-				const service = new GetCurrentUserService(authUseCase, userStore, sessionStore, tokenGenerator)
+				const service = new GetCurrentUserService(authUseCase, userRepository, sessionRepository, tokenGenerator)
 
 				const noToken = await service.execute(makeCtx(false, null), { rawToken: null })
 				expect(noToken.isErr() && noToken.error instanceof UnauthorizedError).toBe(true)
@@ -83,21 +84,21 @@ describe("GetCurrentUserService", () => {
 				const service = new GetCurrentUserService(
 					{ execute: async () => ok({ userId: 1, role: "ADMIN" }) },
 					{ findByUsername: async () => ok(null), findById: async () => ok(null) },
-					{ set: async () => ok(undefined), get: async () => ok(null), touch: async () => ok(true), delete: async () => ok(undefined), close: () => {} },
+					{ set: async () => ok(undefined), get: async () => ok(null), refreshIfExists: async () => ok(true), delete: async () => ok(undefined), close: () => {} },
 					tokenGenerator
 				)
 				const res = await service.execute(makeCtx(true, null), { rawToken: "tok" })
 				expect(res.isErr() && res.error instanceof RequestAbortedError).toBe(true)
 			})
 
-			test("propagates UnexpectedError from findById and orphan sessionStore.delete", async () => {
+			test("propagates UnexpectedError from findById and orphan sessionRepository.delete", async () => {
 				const boom = new UnexpectedError("boom", null)
 				const authUseCase: AuthenticateSessionUseCase = { execute: async () => ok({ userId: 1, role: "ADMIN" }) }
 
 				const r1 = await new GetCurrentUserService(
 					authUseCase,
 					{ findByUsername: async () => ok(null), findById: async () => err(boom) },
-					{ set: async () => ok(undefined), get: async () => ok(null), touch: async () => ok(true), delete: async () => ok(undefined), close: () => {} },
+					{ set: async () => ok(undefined), get: async () => ok(null), refreshIfExists: async () => ok(true), delete: async () => ok(undefined), close: () => {} },
 					tokenGenerator
 				).execute(makeCtx(false, { userId: 1, role: "ADMIN" }), { rawToken: "tok" })
 				expect(r1.isErr() && r1.error === boom).toBe(true)
@@ -105,7 +106,7 @@ describe("GetCurrentUserService", () => {
 				const r2 = await new GetCurrentUserService(
 					authUseCase,
 					{ findByUsername: async () => ok(null), findById: async () => ok(null) },
-					{ set: async () => ok(undefined), get: async () => ok(null), touch: async () => ok(true), delete: async () => err(boom), close: () => {} },
+					{ set: async () => ok(undefined), get: async () => ok(null), refreshIfExists: async () => ok(true), delete: async () => err(boom), close: () => {} },
 					tokenGenerator
 				).execute(makeCtx(false, { userId: 1, role: "ADMIN" }), { rawToken: "tok" })
 				expect(r2.isErr() && r2.error === boom).toBe(true)

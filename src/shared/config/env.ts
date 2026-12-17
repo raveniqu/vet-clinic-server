@@ -39,8 +39,7 @@ const PresetStaffUsersRawSchema = Type.Array(PresetStaffUserRawSchema, { minItem
 const STRICT_HEX_PATTERN = /^(?:[0-9a-fA-F]{2})+$/
 const STRICT_BASE64_PATTERN = /^[A-Za-z0-9+/]+={0,2}$/
 const COOKIE_DOMAIN_PATTERN = /^\.?[a-zA-Z0-9](?:[a-zA-Z0-9-]{0,61}[a-zA-Z0-9])?(?:\.[a-zA-Z0-9](?:[a-zA-Z0-9-]{0,61}[a-zA-Z0-9])?)+$/
-// Enforce full PHC format + Bun default params (m=65536,t=2,p=1) to preserve constant-time dummy verify parity.
-const ARGON2ID_PHC_PATTERN = /^\$argon2id\$v=19\$m=65536,t=2,p=1\$[A-Za-z0-9+/]{16,}={0,2}\$[A-Za-z0-9+/]{16,}={0,2}$/
+const ARGON2ID_PHC_PATTERN = /^\$argon2id\$v=19\$m=[1-9]\d*,t=[1-9]\d*,p=[1-9]\d*\$[A-Za-z0-9+/]{16,}={0,2}\$[A-Za-z0-9+/]{16,}={0,2}$/
 const MAX_USERNAME_LENGTH = 128
 
 export type PresetStaffUserConfig = {
@@ -49,130 +48,6 @@ export type PresetStaffUserConfig = {
 	readonly fullName: string
 	readonly role: StaffRole
 	readonly passwordHash: string
-}
-
-function decodeStrictHexKey(raw: string, varName: string): Uint8Array {
-	if (!STRICT_HEX_PATTERN.test(raw)) {
-		throw new Error(`Invalid environment configuration: /${varName}: must be valid even-length hex`)
-	}
-	return new Uint8Array(Buffer.from(raw, "hex"))
-}
-
-const parseUrlResult = Result.fromThrowable(
-	(raw: string) => new URL(raw),
-	() => null
-)
-
-function parseCorsOrigins(raw: string): string[] {
-	const origins = raw
-		.split(",")
-		.map((o) => o.trim())
-		.filter((o) => o.length > 0)
-
-	if (origins.length === 0) {
-		throw new Error("Invalid environment configuration: /CORS_ORIGINS: must contain at least one origin")
-	}
-
-	for (const origin of origins) {
-		if (origin.includes("*")) {
-			throw new Error("Invalid environment configuration: /CORS_ORIGINS: wildcard origins are not allowed")
-		}
-
-		const parsed = parseUrlResult(origin)
-		if (parsed.isErr()) {
-			throw new Error(`Invalid environment configuration: /CORS_ORIGINS: invalid origin URL "${origin}"`)
-		}
-
-		const url = parsed.value
-		if ((url.protocol !== "http:" && url.protocol !== "https:") || url.origin !== origin) {
-			throw new Error(`Invalid environment configuration: /CORS_ORIGINS: invalid origin "${origin}"`)
-		}
-	}
-
-	return origins
-}
-
-function parseCookieDomain(nodeEnv: Static<typeof EnvSchema>["NODE_ENV"], raw: string | undefined): string | null {
-	if (nodeEnv !== "production") {
-		return null
-	}
-
-	const trimmed = (raw ?? "").trim()
-	if (trimmed.length === 0) {
-		throw new Error("Invalid environment configuration: /COOKIE_DOMAIN: required when NODE_ENV=production")
-	}
-
-	if (!COOKIE_DOMAIN_PATTERN.test(trimmed)) {
-		throw new Error("Invalid environment configuration: /COOKIE_DOMAIN: invalid domain format")
-	}
-
-	return trimmed
-}
-
-const parseJsonResult = Result.fromThrowable(
-	(text: string) => JSON.parse(text) as unknown,
-	() => null
-)
-
-function parseAuthUsersBase64(raw: string): PresetStaffUserConfig[] {
-	if (raw.length % 4 !== 0 || !STRICT_BASE64_PATTERN.test(raw)) {
-		throw new Error("Invalid environment configuration: /AUTH_USERS_BASE64: must be valid base64 without whitespace")
-	}
-
-	const decoded = Buffer.from(raw, "base64").toString("utf8")
-	const jsonResult = parseJsonResult(decoded)
-	if (jsonResult.isErr()) {
-		throw new Error("Invalid environment configuration: /AUTH_USERS_BASE64: decoded value is not valid JSON")
-	}
-
-	const parsedJson = jsonResult.value
-	if (!Value.Check(PresetStaffUsersRawSchema, parsedJson)) {
-		throw new Error("Invalid environment configuration: /AUTH_USERS_BASE64: must be a non-empty array of valid staff user objects")
-	}
-
-	const seenIds = new Set<number>()
-	const seenUsernames = new Set<string>()
-	const users: PresetStaffUserConfig[] = []
-
-	for (const entry of parsedJson) {
-		if (!Number.isSafeInteger(entry.id) || entry.id < 1) {
-			throw new Error("Invalid environment configuration: /AUTH_USERS_BASE64: user id must be a positive safe integer")
-		}
-		if (seenIds.has(entry.id)) {
-			throw new Error(`Invalid environment configuration: /AUTH_USERS_BASE64: duplicate user id ${entry.id}`)
-		}
-		seenIds.add(entry.id)
-
-		const normalizedUsername = entry.username.trim().toLowerCase()
-		if (normalizedUsername.length === 0 || normalizedUsername.length > MAX_USERNAME_LENGTH) {
-			throw new Error(`Invalid environment configuration: /AUTH_USERS_BASE64: user id ${entry.id} username must be 1..${MAX_USERNAME_LENGTH} characters`)
-		}
-		if (seenUsernames.has(normalizedUsername)) {
-			throw new Error(`Invalid environment configuration: /AUTH_USERS_BASE64: duplicate username "${normalizedUsername}"`)
-		}
-		seenUsernames.add(normalizedUsername)
-
-		const trimmedFullName = entry.full_name.trim()
-		if (trimmedFullName.length === 0) {
-			throw new Error(`Invalid environment configuration: /AUTH_USERS_BASE64: user id ${entry.id} has empty full_name`)
-		}
-
-		if (!ARGON2ID_PHC_PATTERN.test(entry.password_hash)) {
-			throw new Error(
-				`Invalid environment configuration: /AUTH_USERS_BASE64: user id ${entry.id} password_hash must be valid Argon2id PHC ($argon2id$v=19$m=65536,t=2,p=1$...)`
-			)
-		}
-
-		users.push({
-			id: entry.id,
-			username: normalizedUsername,
-			fullName: trimmedFullName,
-			role: entry.role,
-			passwordHash: entry.password_hash,
-		})
-	}
-
-	return users
 }
 
 export type AppEnvConfig = {
@@ -235,4 +110,126 @@ export function loadConfig(raw: Record<string, string | undefined>): Readonly<Ap
 		COOKIE_DOMAIN: cookieDomain,
 		AUTH_USERS: authUsers,
 	}
+}
+
+const parseUrlResult = Result.fromThrowable(
+	(raw: string) => new URL(raw),
+	() => null
+)
+
+const parseJsonResult = Result.fromThrowable(
+	(text: string) => JSON.parse(text) as unknown,
+	() => null
+)
+
+function decodeStrictHexKey(raw: string, varName: string): Uint8Array {
+	if (!STRICT_HEX_PATTERN.test(raw)) {
+		throw new Error(`Invalid environment configuration: /${varName}: must be valid even-length hex`)
+	}
+	return new Uint8Array(Buffer.from(raw, "hex"))
+}
+
+function parseCorsOrigins(raw: string): string[] {
+	const origins = raw
+		.split(",")
+		.map((o) => o.trim())
+		.filter((o) => o.length > 0)
+
+	if (origins.length === 0) {
+		throw new Error("Invalid environment configuration: /CORS_ORIGINS: must contain at least one origin")
+	}
+
+	for (const origin of origins) {
+		if (origin.includes("*")) {
+			throw new Error("Invalid environment configuration: /CORS_ORIGINS: wildcard origins are not allowed")
+		}
+
+		const parsed = parseUrlResult(origin)
+		if (parsed.isErr()) {
+			throw new Error(`Invalid environment configuration: /CORS_ORIGINS: invalid origin URL "${origin}"`)
+		}
+
+		const url = parsed.value
+		if ((url.protocol !== "http:" && url.protocol !== "https:") || url.origin !== origin) {
+			throw new Error(`Invalid environment configuration: /CORS_ORIGINS: invalid origin "${origin}"`)
+		}
+	}
+
+	return origins
+}
+
+function parseCookieDomain(nodeEnv: Static<typeof EnvSchema>["NODE_ENV"], raw: string | undefined): string | null {
+	if (nodeEnv !== "production") {
+		return null
+	}
+
+	const trimmed = (raw ?? "").trim()
+	if (trimmed.length === 0) {
+		throw new Error("Invalid environment configuration: /COOKIE_DOMAIN: required when NODE_ENV=production")
+	}
+
+	if (!COOKIE_DOMAIN_PATTERN.test(trimmed)) {
+		throw new Error("Invalid environment configuration: /COOKIE_DOMAIN: invalid domain format")
+	}
+
+	return trimmed
+}
+
+function parseAuthUsersBase64(raw: string): PresetStaffUserConfig[] {
+	if (raw.length % 4 !== 0 || !STRICT_BASE64_PATTERN.test(raw)) {
+		throw new Error("Invalid environment configuration: /AUTH_USERS_BASE64: must be valid base64 without whitespace")
+	}
+
+	const decoded = Buffer.from(raw, "base64").toString("utf8")
+	const jsonResult = parseJsonResult(decoded)
+	if (jsonResult.isErr()) {
+		throw new Error("Invalid environment configuration: /AUTH_USERS_BASE64: decoded value is not valid JSON")
+	}
+
+	const parsedJson = jsonResult.value
+	if (!Value.Check(PresetStaffUsersRawSchema, parsedJson)) {
+		throw new Error("Invalid environment configuration: /AUTH_USERS_BASE64: must be a non-empty array of valid staff user objects")
+	}
+
+	const seenIds = new Set<number>()
+	const seenUsernames = new Set<string>()
+	const users: PresetStaffUserConfig[] = []
+
+	for (const entry of parsedJson) {
+		if (!Number.isSafeInteger(entry.id) || entry.id < 1) {
+			throw new Error("Invalid environment configuration: /AUTH_USERS_BASE64: user id must be a positive safe integer")
+		}
+		if (seenIds.has(entry.id)) {
+			throw new Error(`Invalid environment configuration: /AUTH_USERS_BASE64: duplicate user id ${entry.id}`)
+		}
+		seenIds.add(entry.id)
+
+		const normalizedUsername = entry.username.trim().toLowerCase()
+		if (normalizedUsername.length === 0 || normalizedUsername.length > MAX_USERNAME_LENGTH) {
+			throw new Error(`Invalid environment configuration: /AUTH_USERS_BASE64: user id ${entry.id} username must be 1..${MAX_USERNAME_LENGTH} characters`)
+		}
+		if (seenUsernames.has(normalizedUsername)) {
+			throw new Error(`Invalid environment configuration: /AUTH_USERS_BASE64: duplicate username "${normalizedUsername}"`)
+		}
+		seenUsernames.add(normalizedUsername)
+
+		const trimmedFullName = entry.full_name.trim()
+		if (trimmedFullName.length === 0) {
+			throw new Error(`Invalid environment configuration: /AUTH_USERS_BASE64: user id ${entry.id} has empty full_name`)
+		}
+
+		if (!ARGON2ID_PHC_PATTERN.test(entry.password_hash)) {
+			throw new Error(`Invalid environment configuration: /AUTH_USERS_BASE64: user id ${entry.id} password_hash must be valid Argon2id PHC`)
+		}
+
+		users.push({
+			id: entry.id,
+			username: normalizedUsername,
+			fullName: trimmedFullName,
+			role: entry.role,
+			passwordHash: entry.password_hash,
+		})
+	}
+
+	return users
 }

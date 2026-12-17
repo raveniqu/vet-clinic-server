@@ -117,7 +117,7 @@ async function loginAndGetCookie(app: ReturnType<typeof makeTestApp>["app"], use
 		new Request("http://localhost/api/v1/auth/login", {
 			method: "POST",
 			headers: headers,
-			body: JSON.stringify({ username: username, password: TEST_PASSWORD }),
+			body: JSON.stringify({ username: username, password: TEST_PASSWORD, remember_me: false }),
 		})
 	)
 	expect(res.status).toBe(204)
@@ -142,7 +142,7 @@ describe("Global auth guard and Origin CSRF protection", () => {
 						new Request("http://localhost/api/v1/auth/login", {
 							method: "POST",
 							headers: { "content-type": "application/json" },
-							body: JSON.stringify({ username: "admin.user", password: TEST_PASSWORD }),
+							body: JSON.stringify({ username: "admin.user", password: TEST_PASSWORD, remember_me: false }),
 						})
 					)
 					expect(loginRes.status).toBe(204)
@@ -175,7 +175,7 @@ describe("Global auth guard and Origin CSRF protection", () => {
 							new Request("http://localhost/api/v1/auth/login/", {
 								method: "POST",
 								headers: { "content-type": "application/json" },
-								body: JSON.stringify({ username: "admin.user", password: TEST_PASSWORD }),
+								body: JSON.stringify({ username: "admin.user", password: TEST_PASSWORD, remember_me: false }),
 							})
 						)
 						expect(loginSlash.status).toBe(204)
@@ -218,6 +218,15 @@ describe("Global auth guard and Origin CSRF protection", () => {
 					)
 					expect(res.status).toBe(200)
 					expect(await res.json()).toEqual({ actor: null })
+
+					// Empty session_id= (e.g. Apidog default cookie param) is treated as absent in Phase 1
+					const emptyCookieRes = await app.handle(
+						new Request("http://localhost/api/v1/clinic/ping", {
+							headers: { cookie: "session_id=" },
+						})
+					)
+					expect(emptyCookieRes.status).toBe(200)
+					expect(await emptyCookieRes.json()).toEqual({ actor: null })
 
 					const bypassLog = capturedLogs.find((r) => logEvent(r) === "auth_soft_bypass")
 					expect(bypassLog?.properties).toMatchObject({
@@ -421,7 +430,7 @@ describe("Global auth guard and Origin CSRF protection", () => {
 							new Request("http://localhost/api/v1/auth/login", {
 								method: "POST",
 								headers: headers,
-								body: JSON.stringify({ username: "admin.user", password: TEST_PASSWORD }),
+								body: JSON.stringify({ username: "admin.user", password: TEST_PASSWORD, remember_me: false }),
 							})
 						)
 						expect(loginRes.status).toBe(403)

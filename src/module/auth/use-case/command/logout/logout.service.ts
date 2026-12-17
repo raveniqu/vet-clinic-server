@@ -3,7 +3,7 @@ import { type Result, err, ok } from "neverthrow"
 
 import { RequestAbortedError, type UnexpectedError } from "src/core/errors"
 import type { RequestContext } from "src/core/request-context"
-import type { SessionStore, TokenGenerator } from "src/module/auth/domain/auth-ports"
+import type { SessionRepository, TokenGenerator } from "src/module/auth/domain/auth-ports"
 
 export type LogoutRequest = {
 	readonly rawToken: string | null
@@ -20,7 +20,7 @@ const logger = getLogger(["app", "auth"])
 
 export class LogoutService implements LogoutUseCase {
 	constructor(
-		private readonly sessionStore: SessionStore,
+		private readonly sessionRepository: SessionRepository,
 		private readonly tokenGenerator: TokenGenerator
 	) {}
 
@@ -34,7 +34,7 @@ export class LogoutService implements LogoutUseCase {
 		}
 
 		const tokenHash = this.tokenGenerator.hash(req.rawToken)
-		const existingRes = await this.sessionStore.get(ctx, tokenHash)
+		const existingRes = await this.sessionRepository.get(ctx, tokenHash)
 		if (existingRes.isErr()) {
 			return err(existingRes.error)
 		}
@@ -44,7 +44,7 @@ export class LogoutService implements LogoutUseCase {
 			return ok(undefined)
 		}
 
-		const deleteRes = await this.sessionStore.delete(ctx, tokenHash)
+		const deleteRes = await this.sessionRepository.delete(ctx, tokenHash)
 		if (deleteRes.isErr()) {
 			return err(deleteRes.error)
 		}

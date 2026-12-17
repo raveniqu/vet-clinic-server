@@ -139,6 +139,16 @@ describe("loadConfig", () => {
 				expect(config.CORS_ORIGINS).toEqual(["http://localhost:5173", "https://clinic.example.com"])
 			})
 
+			test("accepts valid custom Argon2id cost parameters (m, t, p)", () => {
+				const customHash = "$argon2id$v=19$m=32768,t=4,p=2$wx4gHD12bI0ehl4mLHCnOo$OwYmX/JvsdT54rJGRHE+JXnDr+pJyv5TXMT0d3F/ngE"
+				const config = loadConfig(
+					makeRawEnv({
+						AUTH_USERS_BASE64: encodeAuthUsers([{ id: 1, username: "custom", full_name: "Custom", role: "ADMIN", password_hash: customHash }]),
+					})
+				)
+				expect(config.AUTH_USERS[0]?.passwordHash).toBe(customHash)
+			})
+
 			test("requires and validates COOKIE_DOMAIN in production while ignoring in development and test", () => {
 				const prodSubdomain = loadConfig(
 					makeRawEnv({
@@ -232,16 +242,7 @@ describe("loadConfig", () => {
 							username: "a",
 							full_name: "A",
 							role: "ADMIN",
-							password_hash: "$argon2id$v=19$m=32768,t=2,p=1$wx4gHD12bI0ehl4mLHCnOo$OwYmX/JvsdT54rJGRHE+JXnDr+pJyv5TXMT0d3F/ngE",
-						},
-					],
-					[
-						{
-							id: 1,
-							username: "a",
-							full_name: "A",
-							role: "ADMIN",
-							password_hash: "$argon2id$v=19$m=65536,t=4,p=1$wx4gHD12bI0ehl4mLHCnOo$OwYmX/JvsdT54rJGRHE+JXnDr+pJyv5TXMT0d3F/ngE",
+							password_hash: "$argon2id$v=19$m=0,t=2,p=1$wx4gHD12bI0ehl4mLHCnOo$OwYmX/JvsdT54rJGRHE+JXnDr+pJyv5TXMT0d3F/ngE",
 						},
 					],
 					[{ id: 1, username: "a", full_name: "A", role: "ADMIN", password_hash: "$argon2id$v=19$m=65536,t=2,p=1$short$short" }],

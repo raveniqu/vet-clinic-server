@@ -3,8 +3,8 @@ import type { PresetStaffUserConfig } from "src/shared/config/env"
 import type { SessionCookieOptions } from "src/shared/http/session-cookie"
 import { BunPasswordHasher } from "./bun-password-hasher"
 import { CryptoTokenGenerator } from "./crypto-token-generator"
-import { EnvUserStore } from "./repository/env-user.store"
-import { NodeCacheSessionStore } from "./repository/node-cache-session.store"
+import { SessionNodeCacheRepository } from "./repository/session-node-cache.repo"
+import { UserInMemoryRepository } from "./repository/user-in-memory.repo"
 import { type AuthRoutes, createAuthRoutes } from "./routes"
 import { AuthenticateSessionService, type AuthenticateSessionUseCase } from "./use-case/command/authenticate-session/authenticate-session.service"
 import { LoginService } from "./use-case/command/login/login.service"
@@ -25,15 +25,15 @@ export function createAuthModule(deps: AuthModuleDeps): {
 	readonly authenticateSession: AuthenticateSessionUseCase
 	readonly close: () => void
 } {
-	const userStore = new EnvUserStore(deps.users)
-	const sessionStore = new NodeCacheSessionStore({ maxKeys: deps.maxSessions ?? DEFAULT_MAX_SESSIONS })
+	const userRepository = new UserInMemoryRepository(deps.users)
+	const sessionRepository = new SessionNodeCacheRepository({ maxKeys: deps.maxSessions ?? DEFAULT_MAX_SESSIONS })
 	const passwordHasher = new BunPasswordHasher()
 	const tokenGenerator = new CryptoTokenGenerator()
 
-	const loginService = new LoginService(userStore, sessionStore, passwordHasher, tokenGenerator, deps.clock)
-	const logoutService = new LogoutService(sessionStore, tokenGenerator)
-	const authenticateSessionService = new AuthenticateSessionService(sessionStore, tokenGenerator, deps.clock)
-	const getCurrentUserService = new GetCurrentUserService(authenticateSessionService, userStore, sessionStore, tokenGenerator)
+	const loginService = new LoginService(userRepository, sessionRepository, passwordHasher, tokenGenerator, deps.clock)
+	const logoutService = new LogoutService(sessionRepository, tokenGenerator)
+	const authenticateSessionService = new AuthenticateSessionService(sessionRepository, tokenGenerator, deps.clock)
+	const getCurrentUserService = new GetCurrentUserService(authenticateSessionService, userRepository, sessionRepository, tokenGenerator)
 
 	const routes = createAuthRoutes({
 		loginService: loginService,
@@ -45,7 +45,7 @@ export function createAuthModule(deps: AuthModuleDeps): {
 	return {
 		routes: routes,
 		authenticateSession: authenticateSessionService,
-		close: () => sessionStore.close(),
+		close: () => sessionRepository.close(),
 	}
 }
 

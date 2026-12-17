@@ -3,10 +3,10 @@ import { type Result, ok } from "neverthrow"
 import type { UnexpectedError } from "src/core/errors"
 import type { RequestContext } from "src/core/request-context"
 import type { PresetStaffUserConfig } from "src/shared/config/env"
-import type { UserStore } from "../domain/auth-ports"
+import type { UserRepository } from "../domain/auth-ports"
 import { type StaffUser, normalizeUsername } from "../domain/staff-user.domain"
 
-export class EnvUserStore implements UserStore {
+export class UserInMemoryRepository implements UserRepository {
 	private readonly byUsername = new Map<string, StaffUser>()
 	private readonly byId = new Map<number, StaffUser>()
 

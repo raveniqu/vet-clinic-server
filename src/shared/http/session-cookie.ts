@@ -6,13 +6,13 @@ export type SessionCookieOptions = {
 }
 
 export type ParsedSessionCookie = {
-	readonly present: boolean
+	readonly exist: boolean
 	readonly value: string
 }
 
 export function parseSessionCookie(cookieHeader: string | null): ParsedSessionCookie {
 	if (cookieHeader === null || cookieHeader.length === 0) {
-		return { present: false, value: "" }
+		return { exist: false, value: "" }
 	}
 
 	const pairs = cookieHeader.split(";")
@@ -29,10 +29,27 @@ export function parseSessionCookie(cookieHeader: string | null): ParsedSessionCo
 		}
 
 		const value = trimmed.slice(eqIndex + 1).trim()
-		return { present: true, value: value }
+		if (value.length === 0) {
+			return { exist: false, value: "" }
+		}
+		return { exist: true, value: value }
 	}
 
-	return { present: false, value: "" }
+	return { exist: false, value: "" }
+}
+
+export function buildCookieSessionId(rawToken: string, maxAgeSeconds: number | null, options: SessionCookieOptions): string {
+	const parts = [`${SESSION_COOKIE_NAME}=${rawToken}`, "Path=/", "HttpOnly", "SameSite=Lax"]
+
+	if (maxAgeSeconds !== null) {
+		parts.push(`Max-Age=${maxAgeSeconds}`)
+	}
+
+	return appendCookieAttributes(parts, options)
+}
+
+export function buildClearCookieSessionId(options: SessionCookieOptions): string {
+	return appendCookieAttributes([`${SESSION_COOKIE_NAME}=`, "Path=/", "HttpOnly", "SameSite=Lax", "Max-Age=0"], options)
 }
 
 function appendCookieAttributes(parts: string[], options: SessionCookieOptions): string {
@@ -43,18 +60,4 @@ function appendCookieAttributes(parts: string[], options: SessionCookieOptions):
 		parts.push(`Domain=${options.domain}`)
 	}
 	return parts.join("; ")
-}
-
-export function formatSetSessionCookie(rawToken: string, maxAgeSeconds: number | null, options: SessionCookieOptions): string {
-	const parts = [`${SESSION_COOKIE_NAME}=${rawToken}`, "Path=/", "HttpOnly", "SameSite=Lax"]
-
-	if (maxAgeSeconds !== null) {
-		parts.push(`Max-Age=${maxAgeSeconds}`)
-	}
-
-	return appendCookieAttributes(parts, options)
-}
-
-export function formatClearSessionCookie(options: SessionCookieOptions): string {
-	return appendCookieAttributes([`${SESSION_COOKIE_NAME}=`, "Path=/", "HttpOnly", "SameSite=Lax", "Max-Age=0"], options)
 }
