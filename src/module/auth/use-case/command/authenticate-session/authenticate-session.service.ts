@@ -56,6 +56,9 @@ export class AuthenticateSessionService implements AuthenticateSessionUseCase {
 		if (touchRes.isErr()) {
 			return err(touchRes.error)
 		}
+		if (!touchRes.value) {
+			return err(new UnauthorizedError("Unauthorized"))
+		}
 
 		return ok({
 			userId: outcome.session.userId,

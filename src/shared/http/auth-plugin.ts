@@ -24,11 +24,18 @@ export type AuthGuardDeps = {
 const STATE_CHANGING_METHODS = new Set(["POST", "PUT", "PATCH", "DELETE"])
 const logger = getLogger(["app", "auth"])
 
-function isPublicAllowlisted(method: string, pathname: string): boolean {
-	if (method === "GET" && pathname === "/api/v1/health") {
+function normalizePathname(pathname: string): string {
+	if (pathname.length > 1 && pathname.endsWith("/")) {
+		return pathname.slice(0, -1)
+	}
+	return pathname
+}
+
+function isPublicAllowlisted(method: string, normalizedPath: string): boolean {
+	if ((method === "GET" || method === "HEAD") && normalizedPath === "/api/v1/health") {
 		return true
 	}
-	if (method === "POST" && (pathname === "/api/v1/auth/login" || pathname === "/api/v1/auth/logout")) {
+	if (method === "POST" && (normalizedPath === "/api/v1/auth/login" || normalizedPath === "/api/v1/auth/logout")) {
 		return true
 	}
 	return false
@@ -48,10 +55,10 @@ export function newAuthPlugin(guard?: AuthGuardDeps) {
 
 	return base.onBeforeHandle({ as: "global" }, async (context): Promise<ErrorResponseBody | undefined> => {
 		const method = context.request.method.toUpperCase()
-		const pathname = new URL(context.request.url).pathname
+		const normalizedPath = normalizePathname(new URL(context.request.url).pathname)
 
 		if (guard.nodeEnv === "production" && STATE_CHANGING_METHODS.has(method)) {
-			const csrfActive = pathname.startsWith("/api/v1/auth/") || guard.authEnforce
+			const csrfActive = normalizedPath.startsWith("/api/v1/auth/") || guard.authEnforce
 			if (csrfActive) {
 				const origin = context.request.headers.get("origin")
 				if (origin === null || origin === "null" || !allowedOriginSet.has(origin)) {
@@ -61,11 +68,11 @@ export function newAuthPlugin(guard?: AuthGuardDeps) {
 			}
 		}
 
-		if (isPublicAllowlisted(method, pathname)) {
+		if (isPublicAllowlisted(method, normalizedPath)) {
 			return undefined
 		}
 
-		const mustEnforce = guard.authEnforce || (method === "GET" && pathname === "/api/v1/auth/me")
+		const mustEnforce = guard.authEnforce || ((method === "GET" || method === "HEAD") && normalizedPath === "/api/v1/auth/me")
 		const parsedCookie = parseSessionCookie(context.request.headers.get("cookie"))
 
 		if (!parsedCookie.present) {
@@ -77,7 +84,7 @@ export function newAuthPlugin(guard?: AuthGuardDeps) {
 			logger.info("auth_soft_bypass", {
 				event: "auth_soft_bypass",
 				method: method,
-				path: pathname,
+				path: normalizedPath,
 				ip: extractClientIp(context.request.headers),
 			})
 			return undefined

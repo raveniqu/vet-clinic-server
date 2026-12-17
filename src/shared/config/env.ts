@@ -39,7 +39,9 @@ const PresetStaffUsersRawSchema = Type.Array(PresetStaffUserRawSchema, { minItem
 const STRICT_HEX_PATTERN = /^(?:[0-9a-fA-F]{2})+$/
 const STRICT_BASE64_PATTERN = /^[A-Za-z0-9+/]+={0,2}$/
 const COOKIE_DOMAIN_PATTERN = /^\.?[a-zA-Z0-9](?:[a-zA-Z0-9-]{0,61}[a-zA-Z0-9])?(?:\.[a-zA-Z0-9](?:[a-zA-Z0-9-]{0,61}[a-zA-Z0-9])?)+$/
-const ARGON2ID_PREFIX = "$argon2id$"
+// Enforce full PHC format + Bun default params (m=65536,t=2,p=1) to preserve constant-time dummy verify parity.
+const ARGON2ID_PHC_PATTERN = /^\$argon2id\$v=19\$m=65536,t=2,p=1\$[A-Za-z0-9+/]{16,}={0,2}\$[A-Za-z0-9+/]{16,}={0,2}$/
+const MAX_USERNAME_LENGTH = 128
 
 export type PresetStaffUserConfig = {
 	readonly id: number
@@ -142,8 +144,8 @@ function parseAuthUsersBase64(raw: string): PresetStaffUserConfig[] {
 		seenIds.add(entry.id)
 
 		const normalizedUsername = entry.username.trim().toLowerCase()
-		if (normalizedUsername.length === 0) {
-			throw new Error(`Invalid environment configuration: /AUTH_USERS_BASE64: user id ${entry.id} has empty username`)
+		if (normalizedUsername.length === 0 || normalizedUsername.length > MAX_USERNAME_LENGTH) {
+			throw new Error(`Invalid environment configuration: /AUTH_USERS_BASE64: user id ${entry.id} username must be 1..${MAX_USERNAME_LENGTH} characters`)
 		}
 		if (seenUsernames.has(normalizedUsername)) {
 			throw new Error(`Invalid environment configuration: /AUTH_USERS_BASE64: duplicate username "${normalizedUsername}"`)
@@ -155,8 +157,10 @@ function parseAuthUsersBase64(raw: string): PresetStaffUserConfig[] {
 			throw new Error(`Invalid environment configuration: /AUTH_USERS_BASE64: user id ${entry.id} has empty full_name`)
 		}
 
-		if (!entry.password_hash.startsWith(ARGON2ID_PREFIX) || entry.password_hash.length <= ARGON2ID_PREFIX.length) {
-			throw new Error(`Invalid environment configuration: /AUTH_USERS_BASE64: user id ${entry.id} password_hash must use $argon2id$`)
+		if (!ARGON2ID_PHC_PATTERN.test(entry.password_hash)) {
+			throw new Error(
+				`Invalid environment configuration: /AUTH_USERS_BASE64: user id ${entry.id} password_hash must be valid Argon2id PHC ($argon2id$v=19$m=65536,t=2,p=1$...)`
+			)
 		}
 
 		users.push({

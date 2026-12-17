@@ -216,6 +216,36 @@ describe("loadConfig", () => {
 					[{ id: 1, username: "a", full_name: "A", role: "VET", password_hash: SAMPLE_ARGON2ID_HASH }],
 					[{ id: 1, username: "a", full_name: "A", role: "ADMIN", password_hash: "$2b$10$notargon2id" }],
 					[{ id: 1, username: "a", full_name: "A", role: "ADMIN", password_hash: "$argon2id$" }],
+					[{ id: 1, username: "a", full_name: "A", role: "ADMIN", password_hash: "$argon2id$not-a-real-hash" }],
+					[
+						{
+							id: 1,
+							username: "a",
+							full_name: "A",
+							role: "ADMIN",
+							password_hash: "$argon2id$v=18$m=65536,t=2,p=1$wx4gHD12bI0ehl4mLHCnOo$OwYmX/JvsdT54rJGRHE+JXnDr+pJyv5TXMT0d3F/ngE",
+						},
+					],
+					[
+						{
+							id: 1,
+							username: "a",
+							full_name: "A",
+							role: "ADMIN",
+							password_hash: "$argon2id$v=19$m=32768,t=2,p=1$wx4gHD12bI0ehl4mLHCnOo$OwYmX/JvsdT54rJGRHE+JXnDr+pJyv5TXMT0d3F/ngE",
+						},
+					],
+					[
+						{
+							id: 1,
+							username: "a",
+							full_name: "A",
+							role: "ADMIN",
+							password_hash: "$argon2id$v=19$m=65536,t=4,p=1$wx4gHD12bI0ehl4mLHCnOo$OwYmX/JvsdT54rJGRHE+JXnDr+pJyv5TXMT0d3F/ngE",
+						},
+					],
+					[{ id: 1, username: "a", full_name: "A", role: "ADMIN", password_hash: "$argon2id$v=19$m=65536,t=2,p=1$short$short" }],
+					[{ id: 1, username: "a".repeat(129), full_name: "A", role: "ADMIN", password_hash: SAMPLE_ARGON2ID_HASH }],
 					[{ id: 1, username: "a", full_name: "A", role: "ADMIN", password_hash: SAMPLE_ARGON2ID_HASH, extra: true }],
 				]
 

@@ -37,7 +37,7 @@ describe("NodeCacheSessionStore", () => {
 
 					const updated = { ...session, lastActiveAt: session.lastActiveAt + 5000 }
 					const touchRes = await store.touch(ctx, "hash-1", updated, 120)
-					expect(touchRes.isOk()).toBe(true)
+					expect(touchRes.isOk() && touchRes.value === true).toBe(true)
 
 					const getAfterTouch = await store.get(ctx, "hash-1")
 					expect(getAfterTouch.isOk() && getAfterTouch.value?.lastActiveAt === updated.lastActiveAt).toBe(true)
@@ -48,9 +48,9 @@ describe("NodeCacheSessionStore", () => {
 					const getAfterDel = await store.get(ctx, "hash-1")
 					expect(getAfterDel.isOk() && getAfterDel.value === null).toBe(true)
 
-					// touch() on a deleted/missing key must not resurrect it
+					// touch() on a deleted/missing key must return ok(false) and not resurrect it
 					const touchMissing = await store.touch(ctx, "hash-1", updated, 120)
-					expect(touchMissing.isOk()).toBe(true)
+					expect(touchMissing.isOk() && touchMissing.value === false).toBe(true)
 					const getAfterMissingTouch = await store.get(ctx, "hash-1")
 					expect(getAfterMissingTouch.isOk() && getAfterMissingTouch.value === null).toBe(true)
 				} finally {

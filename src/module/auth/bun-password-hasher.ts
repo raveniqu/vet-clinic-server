@@ -8,7 +8,11 @@ const DUMMY_ARGON2ID_HASH = "$argon2id$v=19$m=65536,t=2,p=1$wx4gHD12bI0ehl4mLHCn
 
 export class BunPasswordHasher implements PasswordHasher {
 	async verify(password: string, passwordHash: string): Promise<Result<boolean, UnexpectedError>> {
-		return ResultAsync.fromPromise(Bun.password.verify(password, passwordHash, "argon2id"), (error) => new UnexpectedError("Password verification failed", error))
+		const res = await ResultAsync.fromPromise(Bun.password.verify(password, passwordHash, "argon2id"), (error) => new UnexpectedError("Password verification failed", error))
+		if (res.isErr()) {
+			return err(res.error)
+		}
+		return ok(res.value)
 	}
 
 	async verifyDummy(password: string): Promise<Result<void, UnexpectedError>> {

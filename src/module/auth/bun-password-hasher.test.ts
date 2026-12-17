@@ -21,6 +21,11 @@ describe("BunPasswordHasher", () => {
 				const dummy = await hasher.verifyDummy("any-password")
 				expect(dummy.isOk()).toBe(true)
 			})
+
+			test("uses Bun default Argon2id parameters matching the dummy hash (m=65536,t=2,p=1)", () => {
+				const hash = Bun.password.hashSync("probe-default-params", { algorithm: "argon2id" })
+				expect(hash.startsWith("$argon2id$v=19$m=65536,t=2,p=1$")).toBe(true)
+			})
 		})
 	})
 })

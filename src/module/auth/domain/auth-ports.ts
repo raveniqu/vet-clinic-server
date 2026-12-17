@@ -13,7 +13,7 @@ export interface UserStore {
 export interface SessionStore {
 	set(ctx: RequestContext, tokenHash: string, session: SessionData, ttlSeconds: number): Promise<Result<void, UnexpectedError>>
 	get(ctx: RequestContext, tokenHash: string): Promise<Result<SessionData | null, UnexpectedError>>
-	touch(ctx: RequestContext, tokenHash: string, session: SessionData, ttlSeconds: number): Promise<Result<void, UnexpectedError>>
+	touch(ctx: RequestContext, tokenHash: string, session: SessionData, ttlSeconds: number): Promise<Result<boolean, UnexpectedError>>
 	delete(ctx: RequestContext, tokenHash: string): Promise<Result<void, UnexpectedError>>
 	close(): void
 }

@@ -3,11 +3,13 @@ import { AsyncLocalStorage } from "node:async_hooks"
 import { type LogRecord, configure, reset } from "@logtape/logtape"
 import { Elysia, t } from "elysia"
 
+import { err } from "neverthrow"
 import { createApp } from "src/app"
 import type { Clock } from "src/core/clock"
+import { RequestAbortedError, UnexpectedError } from "src/core/errors"
 import { createAuthModule } from "src/module/auth"
 import type { PresetStaffUserConfig } from "src/shared/config/env"
-import { newAuthPlugin } from "./auth-plugin"
+import { type SessionAuthenticator, newAuthPlugin } from "./auth-plugin"
 
 const TEST_PASSWORD = "SecretPassword123!"
 const TEST_PASSWORD_HASH = Bun.password.hashSync(TEST_PASSWORD, { algorithm: "argon2id" })
@@ -159,6 +161,45 @@ describe("Global auth guard and Origin CSRF protection", () => {
 					expect(postUnknown.status).toBe(404)
 				} finally {
 					close()
+				}
+			})
+
+			test("allows HEAD and trailing-slash variants on public allowlist in both Phase 1 and Phase 2 while keeping /me enforced", async () => {
+				for (const authEnforce of [false, true]) {
+					const { app, close } = makeTestApp({ nodeEnv: "test", authEnforce: authEnforce })
+					try {
+						expect((await app.handle(new Request("http://localhost/api/v1/health", { method: "HEAD" }))).status).toBe(204)
+						expect((await app.handle(new Request("http://localhost/api/v1/health/", { method: "GET" }))).status).toBe(204)
+						expect((await app.handle(new Request("http://localhost/api/v1/auth/logout/", { method: "POST" }))).status).toBe(204)
+						const loginSlash = await app.handle(
+							new Request("http://localhost/api/v1/auth/login/", {
+								method: "POST",
+								headers: { "content-type": "application/json" },
+								body: JSON.stringify({ username: "admin.user", password: TEST_PASSWORD }),
+							})
+						)
+						expect(loginSlash.status).toBe(204)
+
+						expect((await app.handle(new Request("http://localhost/api/v1/auth/me/"))).status).toBe(401)
+					} finally {
+						close()
+					}
+				}
+			})
+
+			test("serves guarded GET /api/v1/auth/me 200 through production wiring in both Phase 1 and Phase 2", async () => {
+				for (const authEnforce of [false, true]) {
+					const { app, close } = makeTestApp({ nodeEnv: "production", authEnforce: authEnforce })
+					try {
+						const cookie = await loginAndGetCookie(app, "admin.user", "https://clinic.example.com")
+						const meRes = await app.handle(new Request("http://localhost/api/v1/auth/me", { headers: { cookie: cookie } }))
+						expect(meRes.status).toBe(200)
+						expect(await meRes.json()).toEqual({
+							user: { id: 1, username: "admin.user", full_name: "Admin User", role: "ADMIN" },
+						})
+					} finally {
+						close()
+					}
 				}
 			})
 		})
@@ -437,6 +478,78 @@ describe("Global auth guard and Origin CSRF protection", () => {
 				} finally {
 					close()
 				}
+			})
+
+			test("rejects malformed or schema-invalid body with 400 before auth/Origin checks in onBeforeHandle", async () => {
+				const { app, close } = makeTestApp({ nodeEnv: "production", authEnforce: true })
+				try {
+					const malformed = await app.handle(
+						new Request("http://localhost/api/v1/clinic/items", {
+							method: "POST",
+							headers: { "content-type": "application/json" },
+							body: "{bad",
+						})
+					)
+					expect(malformed.status).toBe(400)
+
+					const invalidSchema = await app.handle(
+						new Request("http://localhost/api/v1/auth/login", {
+							method: "POST",
+							headers: { "content-type": "application/json" },
+							body: JSON.stringify({ wrong: true }),
+						})
+					)
+					expect(invalidSchema.status).toBe(400)
+				} finally {
+					close()
+				}
+			})
+
+			test("includes Secure and Domain in production Clear-Cookie on guard 401", async () => {
+				const { app, close } = makeTestApp({ nodeEnv: "production", authEnforce: true })
+				try {
+					const res = await app.handle(
+						new Request("http://localhost/api/v1/clinic/ping", {
+							headers: { cookie: "session_id=sess_bogus" },
+						})
+					)
+					expect(res.status).toBe(401)
+					expect(res.headers.get("set-cookie")).toBe("session_id=; Path=/; HttpOnly; SameSite=Lax; Max-Age=0; Secure; Domain=.example.com")
+				} finally {
+					close()
+				}
+			})
+		})
+
+		describe("Exception cases", () => {
+			test("returns 499 on RequestAbortedError and 500 with security headers on UnexpectedError in guard", async () => {
+				const makeGuardedApp = (authenticator: SessionAuthenticator) =>
+					createApp({
+						nodeEnv: "production",
+						corsOrigins: ["https://clinic.example.com"],
+						authGuard: {
+							nodeEnv: "production",
+							authEnforce: true,
+							allowedOrigins: ["https://clinic.example.com"],
+							cookieOptions: { secure: true, domain: ".example.com" },
+							authenticateSession: authenticator,
+						},
+					}).use(new Elysia({ name: "exc-biz" }).use(newAuthPlugin()).get("/api/v1/clinic/ping", () => ({ ok: true })))
+
+				const abortApp = makeGuardedApp({
+					execute: async () => err(new RequestAbortedError("aborted", null)),
+				})
+				const abortRes = await abortApp.handle(new Request("http://localhost/api/v1/clinic/ping", { headers: { cookie: "session_id=sess_any" } }))
+				expect(abortRes.status).toBe(499)
+				expect(abortRes.headers.get("x-content-type-options")).toBe("nosniff")
+
+				const errorApp = makeGuardedApp({
+					execute: async () => err(new UnexpectedError("boom", new Error("cache down"))),
+				})
+				const errRes = await errorApp.handle(new Request("http://localhost/api/v1/clinic/ping", { headers: { cookie: "session_id=sess_any" } }))
+				expect(errRes.status).toBe(500)
+				expect(errRes.headers.get("x-content-type-options")).toBe("nosniff")
+				expect(await errRes.json()).toEqual({ error_message: "Internal Server Error" })
 			})
 		})
 	})
