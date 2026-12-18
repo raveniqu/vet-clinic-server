@@ -16,6 +16,7 @@ description: >-
 
 ## 2. Post-Processors & Contract Testing
 
+- **Audit existing `postProcessors` on schema relaxation**: Whenever a feature makes a response field nullable or introduces a new variant on an existing table/endpoint, audit existing list/get test-case `postProcessors` that iterate over shared DB rows (e.g., guard nullable fields with `item.tax_id !== null` before regex matching) so older cases do not break when new rows exist in DEV DB.
 - **Pre-processor `commonScript` & Dynamic Values**: Attach project `commonScript` helpers (e.g., `generateThaiIDCardNo()` for `tax_id`) and use legacy Postman-style Apidog Dynamic Values (`pm.variables.replaceIn("{{$randomPhoneNumber}}")`, `{{$timestamp}}`, `{{$randomInt}}`) across **all** test-case `preProcessors` (both SQL-seeded and HTTP-seeded) — never hand-roll `Date.now()`, `Math.random()`, hardcoded `tax_id` prefixes, or Faker dot-syntax (`{{$phone.number}}`). For constrained phone tests (prefix vs middle-digit), derive from `{{$randomPhoneNumber}}`.
 - **SQL seeding hygiene**: Match response schema code patterns (e.g., `OWN-YYYYMM-{2_letters}NNNN`, `PET-YYYYMM-{2_letters}NNNN`) so Apidog Response Validation passes, and cast `NULL::timestamptz` when `UNION ALL`ing with `NOW()` in PostgreSQL.
 - **Do NOT duplicate schema/status assertions** in `postProcessors` scripts (`pm.response.to.have.status(...)`, `Object.keys(body)`, `Number.isInteger(body.id)`) — Apidog Response Validation already checks status and JSON schema against `responseId`.

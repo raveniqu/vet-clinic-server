@@ -1,2 +1,3 @@
 bunx lint-staged
+bun run check:arch
 bunx tsc --noEmit
