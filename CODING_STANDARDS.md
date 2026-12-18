@@ -117,7 +117,7 @@ Feature-sliced OOP CQRS. Business logic never lives in routes: routes parse, del
   - PII-bearing fields (e.g. tax IDs) go through a cipher port (`TaxIdCipher`), not raw storage.
 - **Secrets:** only via env. `.env.local`, `.env.docker` are never committed, read, or echoed by agents. Document vars in `.env.example`. Never log secrets, tokens, `Cookie`, `Authorization`.
 - **Config:** validate all env at boot in `src/shared/config/env.ts` (TypeBox), only file reading `process.env` (alongside `src/index.ts` passing `process.env` to `loadConfig`).
-- **SQL injection:** rely on Kysely parameterization. Dynamic `ORDER BY`/column names map through an explicit `as const` allowlist. **Ban `sql.raw()`** (enforced by `bun run check:arch`). Escape `%`, `_`, `\` before `LIKE`/`ILIKE`.
+- **SQL injection:** rely on Kysely parameterization. Dynamic `ORDER BY`/column names map through an explicit `as const` allowlist. **Ban `sql.raw()`** (enforced by `bun run lint:boundaries`). Escape `%`, `_`, `\` before `LIKE`/`ILIKE`.
 - **Mass assignment:** `{ additionalProperties: false }` on all `t.Object` request body/query contracts.
 - **Headers/CORS:** `src/shared/http/security-plugin.ts` (native headers + `@elysiajs/cors` via `CORS_ORIGINS`). No Helmet wrappers; never `*` or `origin: true` in production.
 

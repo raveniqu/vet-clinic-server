@@ -95,7 +95,7 @@ async function main(): Promise<void> {
 		process.exit(1)
 	}
 
-	process.stdout.write(`check:arch passed (${files.length} files checked)\n`)
+	process.stdout.write(`lint:boundaries passed (${files.length} files checked)\n`)
 }
 
 await main()

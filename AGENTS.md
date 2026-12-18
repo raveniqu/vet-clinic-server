@@ -39,15 +39,15 @@ bun run build            # bun build --compile -> ./server at repo root
 bun run lint             # biome check (includes useBlockStatements, noConsole)
 bun run lint:fix
 bun run format
-bun run check:arch       # architecture & boundary linter (also in pre-commit)
+bun run lint:boundaries  # architecture & boundary linter (also in pre-commit)
 bunx tsc --noEmit
 bun run test             # bun test (skips *.integration.test.ts; fast, Docker-free)
 bun run test:integration # bun test integration.test.ts (Testcontainers PG 18)
 bun run db:types         # kysely-codegen -> src/shared/db/generated/db.d.ts
-bun run e2e:local        # start PORT=3001 server, run Apidog Regression Suite, cleanup
+bun run test:e2e         # start PORT=3001 server, run Apidog Regression Suite, cleanup
 ```
 
-Before declaring work done: `bun run format && bun run lint && bun run check:arch && bunx tsc --noEmit && bun run test`, zero errors. Always use `bun run test` (bare `bun test` skips `--check`).
+Before declaring work done: `bun run format && bun run lint && bun run lint:boundaries && bunx tsc --noEmit && bun run test`, zero errors. Always use `bun run test` (bare `bun test` skips `--check`).
 
 ## 5. Repository Structure & Dependency Boundaries
 
@@ -60,8 +60,8 @@ Before declaring work done: `bun run format && bun run lint && bun run check:arc
 │   ├── postgres_user_roles.sql   # roles & grants; run by hand as root_superuser
 │   └── <table>/                  # schema.sql + index.sql per table (sole DDL source)
 ├── scripts/
-│   ├── check-arch.ts             # boundary/import/env checks
-│   └── e2e-local.sh              # local Apidog runner
+│   ├── check-layer-boundaries.ts # boundary/import/env checks
+│   └── run-apidog-e2e-local.sh   # local Apidog runner
 └── src/
     ├── index.ts                  # boot, DB readiness check, SIGTERM/SIGINT
     ├── app.ts                    # createApp(deps): pure composition root
@@ -74,7 +74,7 @@ Before declaring work done: `bun run format && bun run lint && bun run check:arc
     └── module/<feature>/         # index.ts (facade), contracts.ts, routes.ts, domain/, use-case/, repository/
 ```
 
-### Hard Boundaries (enforced by `bun run check:arch` & Biome)
+### Hard Boundaries (enforced by `bun run lint:boundaries` & Biome)
 
 - Never import `elysia`, `kysely`, or `postgres` in `src/core/` or `module/<feature>/domain/`.
 - Never import `kysely` or `postgres` in `use-case/` or `routes*.ts` (Kysely lives only in `repository/`).
