@@ -6,7 +6,8 @@ description: Apply when designing API contracts (Apidog or Elysia), writing Kyse
 # API, Elysia & SQL Conventions
 
 1. **No response-field SQL aliases:** Select raw table column names in Kysely/SQL (e.g., `code`, never `code AS species_code` or `code AS breed_code`). Map DB column names to wire response field names in the route/DTO mapper layer.
-2. **Collection response envelopes:**
+2. **Response shapes:**
+   - Single-resource `GET` endpoints (e.g., `GET /api/v1/auth/me`, `GET /api/v1/owners/{id}`, `GET /api/v1/pets/{id}`) return a flat JSON object directly — do not nest under a redundant wrapper key like `{ user: { ... } }` or `{ data: { ... } }`.
    - Paginated tables return `{ page, limit, total_items, total_pages, has_next, has_prev, data: [...] }`.
    - Unpaginated lookup or sub-resource lists return a resource-named object wrapper (e.g., `{ species: [...] }`, `{ breeds: [...] }`, `{ weights: [...] }`) rather than bare arrays or `{ data: [...] }`.
 3. **Blank-string coercion on nullable string inputs (new endpoints):**
