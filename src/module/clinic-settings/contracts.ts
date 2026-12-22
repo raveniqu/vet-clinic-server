@@ -48,5 +48,4 @@ export const GetClinicProfileResponseSchema = t.Object(
 	{ additionalProperties: false }
 )
 
-export type UpdateClinicProfileBody = typeof UpdateClinicProfileBodySchema.static
 export type GetClinicProfileResponse = typeof GetClinicProfileResponseSchema.static

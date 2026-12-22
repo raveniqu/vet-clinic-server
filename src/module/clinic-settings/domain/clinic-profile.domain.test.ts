@@ -3,7 +3,7 @@ import { describe, expect, test } from "bun:test"
 import { DomainValidationError } from "src/core/errors"
 import { ClinicProfile, type ClinicProfileDbSnapshot, DEFAULT_VAT_RATE, type UpdateClinicProfileInput } from "./clinic-profile.domain"
 
-function makeValidInput(overrides: Partial<UpdateClinicProfileInput> = {}): UpdateClinicProfileInput {
+function makeValidInput(overrides: Partial<UpdateClinicProfileInput>): UpdateClinicProfileInput {
 	return {
 		clinicName: "Siam Vet Clinic",
 		licenseNo: "LIC-12345",
@@ -21,7 +21,7 @@ function makeValidInput(overrides: Partial<UpdateClinicProfileInput> = {}): Upda
 	}
 }
 
-function makeSnapshot(overrides: Partial<ClinicProfileDbSnapshot> = {}): ClinicProfileDbSnapshot {
+function makeSnapshot(overrides: Partial<ClinicProfileDbSnapshot>): ClinicProfileDbSnapshot {
 	return {
 		id: 1,
 		clinicName: "Vet Clinic",
@@ -264,7 +264,7 @@ describe("ClinicProfile", () => {
 					return
 				}
 
-				const plan = ClinicProfile.fromClinicProfileDb(makeSnapshot()).planUpdate(validated.value)
+				const plan = ClinicProfile.fromClinicProfileDb(makeSnapshot({})).planUpdate(validated.value)
 				expect(plan.hasChanges).toBe(false)
 				expect(plan.changes).toEqual({})
 			})
@@ -291,7 +291,7 @@ describe("ClinicProfile", () => {
 					return
 				}
 
-				const plan = ClinicProfile.fromClinicProfileDb(makeSnapshot()).planUpdate(validated.value)
+				const plan = ClinicProfile.fromClinicProfileDb(makeSnapshot({})).planUpdate(validated.value)
 				expect(plan.hasChanges).toBe(true)
 				expect(plan.changes).toEqual({
 					licenseNo: "LIC-999",

@@ -8,11 +8,11 @@ import type { ClinicProfileColumnChanges, ClinicProfileDbSnapshot } from "src/mo
 import type { ClinicProfileUnitOfWorkRepos } from "src/module/clinic-settings/domain/clinic-profile.repo"
 import { type UpdateClinicProfileRequest, UpdateClinicProfileService } from "./update-clinic-profile.service"
 
-function makeCtx(signal: AbortSignal = new AbortController().signal): RequestContext {
+function makeCtx(signal: AbortSignal): RequestContext {
 	return { signal: signal, actor: null }
 }
 
-function makeSnapshot(overrides: Partial<ClinicProfileDbSnapshot> = {}): ClinicProfileDbSnapshot {
+function makeSnapshot(overrides: Partial<ClinicProfileDbSnapshot>): ClinicProfileDbSnapshot {
 	return {
 		id: 1,
 		clinicName: "Vet Clinic",
@@ -31,7 +31,7 @@ function makeSnapshot(overrides: Partial<ClinicProfileDbSnapshot> = {}): ClinicP
 	}
 }
 
-function makeRequest(overrides: Partial<UpdateClinicProfileRequest> = {}): UpdateClinicProfileRequest {
+function makeRequest(overrides: Partial<UpdateClinicProfileRequest>): UpdateClinicProfileRequest {
 	return {
 		id: 1,
 		clinicName: "Siam Vet Clinic",
@@ -66,7 +66,7 @@ describe("UpdateClinicProfileService", () => {
 				const uow = makeFakeUow({
 					clinicProfiles: {
 						async findByIdForUpdate() {
-							return ok(makeSnapshot())
+							return ok(makeSnapshot({}))
 						},
 						async applyUpdate(_ctx, id, changes) {
 							applied.id = id
@@ -77,7 +77,7 @@ describe("UpdateClinicProfileService", () => {
 				})
 				const service = new UpdateClinicProfileService(uow)
 
-				const result = await service.execute(makeCtx(), makeRequest())
+				const result = await service.execute(makeCtx(new AbortController().signal), makeRequest({}))
 
 				expect(result.isOk()).toBe(true)
 				expect(applied.id).toBe(1)
@@ -101,7 +101,7 @@ describe("UpdateClinicProfileService", () => {
 				const uow = makeFakeUow({
 					clinicProfiles: {
 						async findByIdForUpdate() {
-							return ok(makeSnapshot())
+							return ok(makeSnapshot({}))
 						},
 						async applyUpdate() {
 							applyCalled = true
@@ -112,7 +112,7 @@ describe("UpdateClinicProfileService", () => {
 				const service = new UpdateClinicProfileService(uow)
 
 				const result = await service.execute(
-					makeCtx(),
+					makeCtx(new AbortController().signal),
 					makeRequest({
 						clinicName: "  Vet Clinic  ",
 						licenseNo: "   ",
@@ -145,7 +145,7 @@ describe("UpdateClinicProfileService", () => {
 				}
 				const service = new UpdateClinicProfileService(uow)
 
-				const result = await service.execute(makeCtx(), makeRequest({ clinicName: "   " }))
+				const result = await service.execute(makeCtx(new AbortController().signal), makeRequest({ clinicName: "   " }))
 
 				expect(uowCalled).toBe(false)
 				expect(result.isErr()).toBe(true)
@@ -169,7 +169,7 @@ describe("UpdateClinicProfileService", () => {
 				})
 				const service = new UpdateClinicProfileService(uow)
 
-				const result = await service.execute(makeCtx(), makeRequest({ id: 99 }))
+				const result = await service.execute(makeCtx(new AbortController().signal), makeRequest({ id: 99 }))
 
 				expect(applyCalled).toBe(false)
 				expect(result.isErr()).toBe(true)
@@ -192,9 +192,35 @@ describe("UpdateClinicProfileService", () => {
 				controller.abort(new Error("aborted"))
 				const service = new UpdateClinicProfileService(uow)
 
-				const result = await service.execute(makeCtx(controller.signal), makeRequest())
+				const result = await service.execute(makeCtx(controller.signal), makeRequest({}))
 
 				expect(uowCalled).toBe(false)
+				expect(result.isErr()).toBe(true)
+				if (result.isErr()) {
+					expect(result.error).toBeInstanceOf(RequestAbortedError)
+				}
+			})
+
+			test("returns RequestAbortedError and skips applyUpdate when signal aborts after findByIdForUpdate", async () => {
+				const controller = new AbortController()
+				let applyCalled = false
+				const uow = makeFakeUow({
+					clinicProfiles: {
+						async findByIdForUpdate() {
+							controller.abort(new Error("aborted while waiting on lock"))
+							return ok(makeSnapshot({}))
+						},
+						async applyUpdate() {
+							applyCalled = true
+							return ok(undefined)
+						},
+					},
+				})
+				const service = new UpdateClinicProfileService(uow)
+
+				const result = await service.execute(makeCtx(controller.signal), makeRequest({}))
+
+				expect(applyCalled).toBe(false)
 				expect(result.isErr()).toBe(true)
 				if (result.isErr()) {
 					expect(result.error).toBeInstanceOf(RequestAbortedError)
@@ -213,7 +239,7 @@ describe("UpdateClinicProfileService", () => {
 						},
 					},
 				})
-				const findRes = await new UpdateClinicProfileService(uowFindFail).execute(makeCtx(), makeRequest())
+				const findRes = await new UpdateClinicProfileService(uowFindFail).execute(makeCtx(new AbortController().signal), makeRequest({}))
 				expect(findRes.isErr()).toBe(true)
 				if (findRes.isErr()) {
 					expect(findRes.error).toBe(findError)
@@ -223,14 +249,14 @@ describe("UpdateClinicProfileService", () => {
 				const uowApplyFail = makeFakeUow({
 					clinicProfiles: {
 						async findByIdForUpdate() {
-							return ok(makeSnapshot())
+							return ok(makeSnapshot({}))
 						},
 						async applyUpdate() {
 							return err(applyError)
 						},
 					},
 				})
-				const applyRes = await new UpdateClinicProfileService(uowApplyFail).execute(makeCtx(), makeRequest())
+				const applyRes = await new UpdateClinicProfileService(uowApplyFail).execute(makeCtx(new AbortController().signal), makeRequest({}))
 				expect(applyRes.isErr()).toBe(true)
 				if (applyRes.isErr()) {
 					expect(applyRes.error).toBe(applyError)

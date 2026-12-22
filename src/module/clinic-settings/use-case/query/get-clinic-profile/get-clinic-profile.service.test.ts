@@ -6,7 +6,7 @@ import type { RequestContext } from "src/core/request-context"
 import type { ClinicProfileReadRepository, ClinicProfileRecord } from "../clinic-profile-read.repo"
 import { GetClinicProfileService } from "./get-clinic-profile.service"
 
-function makeCtx(signal: AbortSignal = new AbortController().signal): RequestContext {
+function makeCtx(signal: AbortSignal): RequestContext {
 	return { signal: signal, actor: null }
 }
 
@@ -39,7 +39,7 @@ describe("GetClinicProfileService", () => {
 				}
 				const service = new GetClinicProfileService(repo)
 
-				const result = await service.execute(makeCtx())
+				const result = await service.execute(makeCtx(new AbortController().signal))
 
 				expect(result.isOk()).toBe(true)
 				if (result.isOk()) {
@@ -57,7 +57,7 @@ describe("GetClinicProfileService", () => {
 				}
 				const service = new GetClinicProfileService(repo)
 
-				const result = await service.execute(makeCtx())
+				const result = await service.execute(makeCtx(new AbortController().signal))
 
 				expect(result.isErr()).toBe(true)
 				if (result.isErr()) {
@@ -97,7 +97,7 @@ describe("GetClinicProfileService", () => {
 					}
 					const service = new GetClinicProfileService(repo)
 
-					const result = await service.execute(makeCtx())
+					const result = await service.execute(makeCtx(new AbortController().signal))
 
 					expect(result.isErr()).toBe(true)
 					if (result.isErr()) {

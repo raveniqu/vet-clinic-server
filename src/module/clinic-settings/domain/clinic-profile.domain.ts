@@ -219,12 +219,17 @@ export class ClinicProfile {
 	}
 }
 
-function normalizeNullableText(value: string | null, fieldName: string, maxLength: number): Result<string | null, DomainValidationError> {
+function trimNullable(value: string | null): string | null {
 	if (value === null) {
-		return ok(null)
+		return null
 	}
 	const trimmed = value.trim()
-	if (trimmed.length === 0) {
+	return trimmed.length === 0 ? null : trimmed
+}
+
+function normalizeNullableText(value: string | null, fieldName: string, maxLength: number): Result<string | null, DomainValidationError> {
+	const trimmed = trimNullable(value)
+	if (trimmed === null) {
 		return ok(null)
 	}
 	if (trimmed.length > maxLength) {
@@ -234,11 +239,8 @@ function normalizeNullableText(value: string | null, fieldName: string, maxLengt
 }
 
 function normalizeNullablePattern(value: string | null, fieldName: string, pattern: RegExp, description: string): Result<string | null, DomainValidationError> {
-	if (value === null) {
-		return ok(null)
-	}
-	const trimmed = value.trim()
-	if (trimmed.length === 0) {
+	const trimmed = trimNullable(value)
+	if (trimmed === null) {
 		return ok(null)
 	}
 	if (!pattern.test(trimmed)) {

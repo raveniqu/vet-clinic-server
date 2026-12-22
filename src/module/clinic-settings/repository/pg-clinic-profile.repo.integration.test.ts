@@ -1,5 +1,6 @@
 import { afterAll, beforeAll, beforeEach, describe, expect, test } from "bun:test"
 import { resolve } from "node:path"
+import { sql } from "kysely"
 import postgres from "postgres"
 
 import { NotFoundError, RequestAbortedError } from "src/core/errors"
@@ -12,7 +13,7 @@ import { GetClinicProfileService } from "src/module/clinic-settings/use-case/que
 import { KyselyUnitOfWork } from "src/shared/db/kysely-uow"
 import { type TestPostgres, startTestPostgres } from "src/shared/db/pg-testcontainer"
 
-function makeCtx(signal: AbortSignal = new AbortController().signal): RequestContext {
+function makeCtx(signal: AbortSignal): RequestContext {
 	return { signal: signal, actor: null }
 }
 
@@ -101,7 +102,7 @@ describe("PgClinicProfile repositories (integration)", () => {
 		describe("Happy cases", () => {
 			test("reads seeded row with NUMERIC(5,2) parsed to JS number, updates modified fields, and preserves updated_at on no-op", async () => {
 				await runSeedFile(pg.connectionUri)
-				const initial = await getService.execute(makeCtx())
+				const initial = await getService.execute(makeCtx(new AbortController().signal))
 				expect(initial.isOk()).toBe(true)
 				if (initial.isErr()) {
 					return
@@ -128,10 +129,10 @@ describe("PgClinicProfile repositories (integration)", () => {
 				}
 
 				await Bun.sleep(20)
-				const updateRes = await updateService.execute(makeCtx(), updatePayload)
+				const updateRes = await updateService.execute(makeCtx(new AbortController().signal), updatePayload)
 				expect(updateRes.isOk()).toBe(true)
 
-				const afterUpdate = await getService.execute(makeCtx())
+				const afterUpdate = await getService.execute(makeCtx(new AbortController().signal))
 				expect(afterUpdate.isOk()).toBe(true)
 				if (afterUpdate.isErr()) {
 					return
@@ -144,13 +145,13 @@ describe("PgClinicProfile repositories (integration)", () => {
 
 				// No-op update must preserve updated_at
 				await Bun.sleep(20)
-				const noopRes = await updateService.execute(makeCtx(), {
+				const noopRes = await updateService.execute(makeCtx(new AbortController().signal), {
 					...updatePayload,
 					clinicName: "  Siam Vet Clinic  ",
 				})
 				expect(noopRes.isOk()).toBe(true)
 
-				const afterNoop = await getService.execute(makeCtx())
+				const afterNoop = await getService.execute(makeCtx(new AbortController().signal))
 				expect(afterNoop.isOk()).toBe(true)
 				if (afterNoop.isErr()) {
 					return
@@ -159,14 +160,14 @@ describe("PgClinicProfile repositories (integration)", () => {
 
 				// Toggling is_vat_registered=false resets vat_rate to 7.00
 				await Bun.sleep(20)
-				const toggleOff = await updateService.execute(makeCtx(), {
+				const toggleOff = await updateService.execute(makeCtx(new AbortController().signal), {
 					...updatePayload,
 					isVatRegistered: false,
 					vatRate: 5,
 				})
 				expect(toggleOff.isOk()).toBe(true)
 
-				const afterToggle = await getService.execute(makeCtx())
+				const afterToggle = await getService.execute(makeCtx(new AbortController().signal))
 				expect(afterToggle.isOk()).toBe(true)
 				if (afterToggle.isErr()) {
 					return
@@ -175,9 +176,9 @@ describe("PgClinicProfile repositories (integration)", () => {
 				expect(afterToggle.value.vatRate).toBe(7)
 			})
 
-			test("SELECT ... FOR UPDATE serializes concurrent updates cleanly", async () => {
+			test("SELECT ... FOR UPDATE serializes concurrent updates cleanly and skips no-op after lock release", async () => {
 				await runSeedFile(pg.connectionUri)
-				const initial = await getService.execute(makeCtx())
+				const initial = await getService.execute(makeCtx(new AbortController().signal))
 				expect(initial.isOk()).toBe(true)
 				if (initial.isErr()) {
 					return
@@ -185,24 +186,34 @@ describe("PgClinicProfile repositories (integration)", () => {
 				const id = initial.value.id
 
 				let releaseLock: (() => void) | undefined
-				const lockAcquired = new Promise<void>((resolveLock) => {
-					const holder = pg.db.transaction().execute(async (tx) => {
-						await tx.selectFrom("clinic_profile").select("id").where("id", "=", String(id)).forUpdate().executeTakeFirstOrThrow()
-						resolveLock()
-						await new Promise<void>((done) => {
-							releaseLock = done
-						})
-						await tx.updateTable("clinic_profile").set({ clinic_name: "Locked First" }).where("id", "=", String(id)).execute()
-					})
-					void holder
+				let resolveLock: (() => void) | undefined
+				const lockAcquired = new Promise<void>((resolve) => {
+					resolveLock = resolve
+				})
+				const gate = new Promise<void>((resolve) => {
+					releaseLock = resolve
+				})
+
+				const holder = pg.db.transaction().execute(async (tx) => {
+					await tx.selectFrom("clinic_profile").select("id").where("id", "=", String(id)).forUpdate().executeTakeFirstOrThrow()
+					resolveLock?.()
+					await gate
+					const updated = await tx
+						.updateTable("clinic_profile")
+						.set({ clinic_name: "Locked First", updated_at: sql<Date>`NOW()` })
+						.where("id", "=", String(id))
+						.returning("updated_at")
+						.executeTakeFirstOrThrow()
+					return updated.updated_at.toISOString()
 				})
 
 				await lockAcquired
+				await Bun.sleep(20)
 				let updateFinished = false
 				const updatePromise = updateService
-					.execute(makeCtx(), {
+					.execute(makeCtx(new AbortController().signal), {
 						id: id,
-						clinicName: "Updated Second",
+						clinicName: "Locked First",
 						licenseNo: null,
 						taxId: null,
 						isVatRegistered: false,
@@ -224,26 +235,28 @@ describe("PgClinicProfile repositories (integration)", () => {
 				expect(updateFinished).toBe(false)
 				releaseLock?.()
 
+				const holderUpdatedAt = await holder
 				const result = await updatePromise
 				expect(result.isOk()).toBe(true)
 
-				const finalRow = await getService.execute(makeCtx())
+				const finalRow = await getService.execute(makeCtx(new AbortController().signal))
 				expect(finalRow.isOk()).toBe(true)
 				if (finalRow.isOk()) {
-					expect(finalRow.value.clinicName).toBe("Updated Second")
+					expect(finalRow.value.clinicName).toBe("Locked First")
+					expect(finalRow.value.updatedAt).toBe(holderUpdatedAt)
 				}
 			})
 		})
 
 		describe("Unhappy cases", () => {
 			test("returns NotFoundError on empty table for both GET and PUT", async () => {
-				const getRes = await getService.execute(makeCtx())
+				const getRes = await getService.execute(makeCtx(new AbortController().signal))
 				expect(getRes.isErr()).toBe(true)
 				if (getRes.isErr()) {
 					expect(getRes.error).toBeInstanceOf(NotFoundError)
 				}
 
-				const putRes = await updateService.execute(makeCtx(), {
+				const putRes = await updateService.execute(makeCtx(new AbortController().signal), {
 					id: 1,
 					clinicName: "Clinic",
 					licenseNo: null,
@@ -266,13 +279,13 @@ describe("PgClinicProfile repositories (integration)", () => {
 
 			test("returns NotFoundError on PUT with mismatched id", async () => {
 				await runSeedFile(pg.connectionUri)
-				const initial = await getService.execute(makeCtx())
+				const initial = await getService.execute(makeCtx(new AbortController().signal))
 				expect(initial.isOk()).toBe(true)
 				if (initial.isErr()) {
 					return
 				}
 
-				const putRes = await updateService.execute(makeCtx(), {
+				const putRes = await updateService.execute(makeCtx(new AbortController().signal), {
 					id: initial.value.id + 999,
 					clinicName: "Clinic",
 					licenseNo: null,

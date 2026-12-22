@@ -36,13 +36,17 @@ export class UpdateClinicProfileService implements UpdateClinicProfileUseCase {
 			return err(validated.error)
 		}
 
-		const txResult = await this.uow.run<boolean, NotFoundError | UnexpectedError>(async (repos) => {
+		const txResult = await this.uow.run<boolean, NotFoundError | RequestAbortedError | UnexpectedError>(async (repos) => {
 			const existing = await repos.clinicProfiles.findByIdForUpdate(ctx, req.id)
 			if (existing.isErr()) {
 				return err(existing.error)
 			}
 			if (existing.value === null) {
 				return err(new NotFoundError("Clinic profile not found."))
+			}
+
+			if (ctx.signal.aborted) {
+				return err(new RequestAbortedError("Request aborted", ctx.signal.reason))
 			}
 
 			const plan = ClinicProfile.fromClinicProfileDb(existing.value).planUpdate(validated.value)
