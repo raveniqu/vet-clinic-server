@@ -1,0 +1,11 @@
+{
+	"no-done-while-red": {
+		"Stop": [
+			{
+				"type": "command",
+				"command": "python3 ./hooks/no_done_while_red.py",
+				"timeout": 90
+			}
+		]
+	}
+}

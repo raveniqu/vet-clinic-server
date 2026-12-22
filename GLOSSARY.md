@@ -17,7 +17,7 @@ The monthly sequential business identifier (`OWN-YYYYMM-{2_letters}NNNN` in `Asi
 _Avoid_: Code, Running Number
 
 **Tax ID**:
-The 13-digit identifier of an **Owner** — a Thai National ID for `INDIVIDUAL` owners, or a juristic registration number for `JURISTIC` owners.
+The 13-digit Thai taxpayer identifier — a Thai National ID for an `INDIVIDUAL` **Owner**, a juristic registration number for a `JURISTIC` **Owner**, or the public business tax registration number on the **Clinic Profile**.
 _Avoid_: National ID, Citizen ID
 
 **PDPA Consent**:
@@ -75,3 +75,7 @@ _Avoid_: Permission Group, Access Level
 **Session**:
 An authenticated sign-in bound to a **Staff User** with a sliding idle expiration and an absolute maximum lifetime determined by whether the sign-in is persistent or limited to the current browser session.
 _Avoid_: Login Token, Auth Cookie
+
+**Clinic Profile**:
+The single authoritative identity, licensing, **Tax ID**, VAT registration and default rate, contact, and address record for the veterinary clinic, referenced on receipts, tax invoices, and medical certificates.
+_Avoid_: Clinic Info, Clinic Settings, Organization Profile
