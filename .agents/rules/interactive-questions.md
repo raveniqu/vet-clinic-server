@@ -1,11 +1,11 @@
 ---
 trigger: model_decision
-description: Apply when interviewing, grilling, quizzing comprehension, or asking the user design, testing-seam, or ticket-breakdown decisions and confirmations (e.g. /wayfinder, /grill-with-docs, /grilling, /to-spec, /to-tickets).
+description: Apply when interviewing, grilling, quizzing comprehension, or asking the user design, review-finding triage, testing-seam, or ticket-breakdown decisions and confirmations (e.g. /wayfinder, /grill-with-docs, /grilling, /to-spec, /to-tickets, /scrutinize follow-ups).
 ---
 
 # Interactive Questioning
 
-When asking the user design, scope, seam, or workflow decisions (including `/wayfinder`, `/grill-with-docs`, `/grilling`, `/to-spec`, `/to-tickets`, and mental-model quizzes):
+When asking the user design, scope, seam, review-finding triage, or workflow decisions (including `/wayfinder`, `/grill-with-docs`, `/grilling`, `/to-spec`, `/to-tickets`, `/scrutinize` follow-ups, and mental-model quizzes):
 
 1. **Ask one question at a time** using the `ask_question` selection UI (`questions` array length = 1). Do not dump multiple questions in a single plain-text message, even when a skill (such as `grilling`) suggests asking a full frontier round at once.
 2. **Put the recommended option first**, prefixed with `(Recommended)`.

@@ -79,3 +79,7 @@ _Avoid_: Login Token, Auth Cookie
 **Clinic Profile**:
 The single authoritative identity, licensing, **Tax ID**, VAT registration and default rate, contact, and address record for the veterinary clinic, referenced on receipts, tax invoices, and medical certificates.
 _Avoid_: Clinic Info, Clinic Settings, Organization Profile
+
+**Clinic Business Hours**:
+The clinic's regular weekly operating schedule across Monday (`1`) through Sunday (`7`) in `Asia/Bangkok`, defining each weekday's open/closed state and single same-day opening and closing time; separate from ad-hoc holiday or temporary closures.
+_Avoid_: Operating Hours, Schedule Config, Working Hours, Opening Hours
