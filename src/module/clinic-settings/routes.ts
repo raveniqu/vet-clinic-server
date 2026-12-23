@@ -4,6 +4,7 @@ import { Elysia } from "elysia"
 import { DomainValidationError, NotFoundError, RequestAbortedError } from "src/core/errors"
 import { newAuthPlugin } from "src/shared/http/auth-plugin"
 import type { ErrorResponseBody } from "src/shared/http/error-plugin"
+import { parseCanonicalPositiveInt } from "src/shared/http/parse-canonical-positive-int"
 import { ClinicProfileIdParamsSchema, type GetClinicProfileResponse, UpdateClinicProfileBodySchema } from "./contracts"
 import type { UpdateClinicProfileUseCase } from "./use-case/command/update-clinic-profile/update-clinic-profile.service"
 import type { GetClinicProfileResult, GetClinicProfileUseCase } from "./use-case/query/get-clinic-profile/get-clinic-profile.service"
@@ -14,8 +15,6 @@ export type ClinicSettingsRoutesDeps = {
 }
 
 const logger = getLogger(["app", "clinic-settings"])
-
-const CANONICAL_POSITIVE_INT_PATTERN = /^[1-9][0-9]*$/
 
 type ClinicSettingsRouteAction = "retrieve_profile" | "update_profile"
 
@@ -92,17 +91,6 @@ export function createClinicSettingsRoutes(deps: ClinicSettingsRoutesDeps) {
 }
 
 export type ClinicSettingsRoutes = ReturnType<typeof createClinicSettingsRoutes>
-
-function parseCanonicalPositiveInt(raw: string): number | null {
-	if (!CANONICAL_POSITIVE_INT_PATTERN.test(raw)) {
-		return null
-	}
-	const parsed = Number(raw)
-	if (!Number.isSafeInteger(parsed) || parsed < 1 || String(parsed) !== raw) {
-		return null
-	}
-	return parsed
-}
 
 function toGetClinicProfileResponse(profile: GetClinicProfileResult): GetClinicProfileResponse {
 	return {

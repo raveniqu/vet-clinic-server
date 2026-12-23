@@ -5,6 +5,7 @@ import { type Result, err, ok } from "neverthrow"
 import { NotFoundError, RequestAbortedError } from "src/core/errors"
 import { newAuthPlugin } from "src/shared/http/auth-plugin"
 import type { ErrorResponseBody } from "src/shared/http/error-plugin"
+import { parseCanonicalPositiveInt } from "src/shared/http/parse-canonical-positive-int"
 import {
 	type GetPetByIdResponse,
 	type GetPetStatisticsResponse,
@@ -24,19 +25,7 @@ export type PetReadRoutesDeps = {
 	readonly getPetByIdService: GetPetByIdUseCase
 }
 
-const CANONICAL_POSITIVE_INT_PATTERN = /^[1-9][0-9]*$/
 const logger = getLogger(["app", "pet"])
-
-function parseCanonicalPositiveInt(raw: string): number | null {
-	if (!CANONICAL_POSITIVE_INT_PATTERN.test(raw)) {
-		return null
-	}
-	const parsed = Number(raw)
-	if (!Number.isSafeInteger(parsed) || parsed < 1 || String(parsed) !== raw) {
-		return null
-	}
-	return parsed
-}
 
 function parseListPetsQuery(query: ListPetsQuery): Result<ListPetsRequest, string> {
 	let page = 1

@@ -16,6 +16,7 @@ import type { ListPetBreedsUseCase } from "src/module/pet/use-case/query/list-pe
 import type { ListPetSpeciesUseCase } from "src/module/pet/use-case/query/list-pet-species/list-pet-species.service"
 import { newAuthPlugin } from "src/shared/http/auth-plugin"
 import type { ErrorResponseBody } from "src/shared/http/error-plugin"
+import { parseCanonicalPositiveInt } from "src/shared/http/parse-canonical-positive-int"
 
 export type PetSpeciesRoutesDeps = {
 	readonly listPetSpeciesService: ListPetSpeciesUseCase
@@ -25,7 +26,6 @@ export type PetSpeciesRoutesDeps = {
 }
 
 const logger = getLogger(["app", "pet"])
-const CANONICAL_POSITIVE_INT_PATTERN = /^[1-9][0-9]*$/
 
 function handleAbortOrUnexpected(error: Error, action: string, set: { status?: number | string }): ErrorResponseBody {
 	if (error instanceof RequestAbortedError) {
@@ -39,17 +39,6 @@ function handleAbortOrUnexpected(error: Error, action: string, set: { status?: n
 	})
 	set.status = 500
 	return { error_message: "Internal Server Error" }
-}
-
-function parseCanonicalPositiveInt(raw: string): number | null {
-	if (!CANONICAL_POSITIVE_INT_PATTERN.test(raw)) {
-		return null
-	}
-	const parsed = Number(raw)
-	if (!Number.isSafeInteger(parsed) || parsed < 1 || String(parsed) !== raw) {
-		return null
-	}
-	return parsed
 }
 
 export function createPetSpeciesRoutes(deps: PetSpeciesRoutesDeps) {
