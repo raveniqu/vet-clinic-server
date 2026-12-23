@@ -60,6 +60,10 @@ export class UpdateClinicBusinessHoursService implements UpdateClinicBusinessHou
 
 			const updates = planClinicBusinessHoursUpdate(existingResult.value, validated.value)
 			for (const update of updates) {
+				if (ctx.signal.aborted) {
+					return err(new RequestAbortedError("Request aborted", ctx.signal.reason))
+				}
+
 				const applyResult = await repos.clinicBusinessHours.applyUpdate(ctx, update.id, update.changes)
 				if (applyResult.isErr()) {
 					return err(applyResult.error)

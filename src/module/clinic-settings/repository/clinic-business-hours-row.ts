@@ -1,7 +1,7 @@
 import { type Result, err, ok } from "neverthrow"
 
 import { UnexpectedError } from "src/core/errors"
-import { type ClinicBusinessHourDbSnapshot, HH_MM_PATTERN } from "src/module/clinic-settings/domain/clinic-business-hours.domain"
+import type { ClinicBusinessHourDbSnapshot } from "src/module/clinic-settings/domain/clinic-business-hours.domain"
 import type { ClinicBusinessHourRecord } from "src/module/clinic-settings/use-case/query/clinic-business-hours-read.repo"
 import { parseSafePositiveInt8 } from "src/shared/db/pg-int8"
 
@@ -22,15 +22,6 @@ export type ClinicBusinessHourSnapshotRow = {
 export type ClinicBusinessHourRow = ClinicBusinessHourSnapshotRow & {
 	readonly created_at: Date
 	readonly updated_at: Date
-}
-
-function formatPgTimeToHHmm(value: string, fieldName: string): Result<string, UnexpectedError> {
-	const match = value.match(PG_TIME_TO_HHMM_PATTERN)
-	const hhmm = match?.[1]
-	if (hhmm === undefined || !HH_MM_PATTERN.test(hhmm)) {
-		return err(new UnexpectedError(`Invalid time value for ${fieldName}`, value))
-	}
-	return ok(hhmm)
 }
 
 export function toClinicBusinessHourSnapshot(row: ClinicBusinessHourSnapshotRow): Result<ClinicBusinessHourDbSnapshot, UnexpectedError> {
@@ -73,4 +64,13 @@ export function toClinicBusinessHourRecord(row: ClinicBusinessHourRow): Result<C
 		createdAt: row.created_at.toISOString(),
 		updatedAt: row.updated_at.toISOString(),
 	})
+}
+
+function formatPgTimeToHHmm(value: string, fieldName: string): Result<string, UnexpectedError> {
+	const match = value.match(PG_TIME_TO_HHMM_PATTERN)
+	const hhmm = match?.[1]
+	if (hhmm === undefined) {
+		return err(new UnexpectedError(`Invalid time value for ${fieldName}`, value))
+	}
+	return ok(hhmm)
 }

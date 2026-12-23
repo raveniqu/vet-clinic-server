@@ -1,15 +1,17 @@
 import { afterAll, beforeAll, beforeEach, describe, expect, test } from "bun:test"
 import { resolve } from "node:path"
-import { sql } from "kysely"
+import { type Transaction, sql } from "kysely"
+import { err } from "neverthrow"
 import postgres from "postgres"
 
-import { NotFoundError, RequestAbortedError } from "src/core/errors"
+import { NotFoundError, RequestAbortedError, UnexpectedError } from "src/core/errors"
 import type { RequestContext } from "src/core/request-context"
 import type { ClinicBusinessHoursUnitOfWorkRepos } from "src/module/clinic-settings/domain/clinic-business-hours.repo"
 import { PgClinicBusinessHoursReadRepository } from "src/module/clinic-settings/repository/pg-clinic-business-hours-read.repo"
 import { PgClinicBusinessHoursRepository } from "src/module/clinic-settings/repository/pg-clinic-business-hours.repo"
 import { UpdateClinicBusinessHoursService } from "src/module/clinic-settings/use-case/command/update-clinic-business-hours/update-clinic-business-hours.service"
 import { GetClinicBusinessHoursService } from "src/module/clinic-settings/use-case/query/get-clinic-business-hours/get-clinic-business-hours.service"
+import type { DB } from "src/shared/db/generated/db"
 import { KyselyUnitOfWork } from "src/shared/db/kysely-uow"
 import { type TestPostgres, startTestPostgres } from "src/shared/db/pg-testcontainer"
 
@@ -187,6 +189,27 @@ describe("PgClinicBusinessHours repositories (integration)", () => {
 				expect(wedAfter?.isOpen).toBe(false)
 				expect(wedAfter?.updatedAt).not.toBe(unchangedUpdatedAtBefore)
 			})
+
+			test("findByIdsForUpdate returns rows sorted ascending when given descending IDs", async () => {
+				await runSeedFile(pg.connectionUri)
+				const initial = await getService.execute(makeCtx(new AbortController().signal))
+				if (initial.isErr()) {
+					throw initial.error
+				}
+				const descIds = initial.value.map((r) => r.id).sort((a, b) => b - a)
+				const expectedAscIds = [...descIds].sort((a, b) => a - b)
+
+				const uow = new KyselyUnitOfWork<ClinicBusinessHoursUnitOfWorkRepos>(pg.db, (tx) => ({
+					clinicBusinessHours: new PgClinicBusinessHoursRepository(tx),
+				}))
+
+				const lockedRes = await uow.run(async (repos) => repos.clinicBusinessHours.findByIdsForUpdate(makeCtx(new AbortController().signal), descIds))
+				expect(lockedRes.isOk()).toBe(true)
+				if (lockedRes.isErr()) {
+					return
+				}
+				expect(lockedRes.value.map((r) => r.id)).toEqual(expectedAscIds)
+			})
 		})
 
 		describe("Unhappy cases", () => {
@@ -239,6 +262,79 @@ describe("PgClinicBusinessHours repositories (integration)", () => {
 		})
 
 		describe("Exception cases", () => {
+			test("KyselyUnitOfWork rolls back earlier applyUpdate when a later step returns err", async () => {
+				await runSeedFile(pg.connectionUri)
+				const initial = await getService.execute(makeCtx(new AbortController().signal))
+				if (initial.isErr()) {
+					throw initial.error
+				}
+				const mon = initial.value[0]
+				if (mon === undefined) {
+					throw new Error("Expected seeded weekday row")
+				}
+
+				const uow = new KyselyUnitOfWork<ClinicBusinessHoursUnitOfWorkRepos>(pg.db, (tx) => ({
+					clinicBusinessHours: new PgClinicBusinessHoursRepository(tx),
+				}))
+
+				const txRes = await uow.run<void, UnexpectedError>(async (repos) => {
+					const firstRes = await repos.clinicBusinessHours.applyUpdate(makeCtx(new AbortController().signal), mon.id, {
+						openTime: "07:00",
+						closeTime: "21:00",
+						isOpen: false,
+					})
+					if (firstRes.isErr()) {
+						return err(new UnexpectedError("Unexpected first update failure", firstRes.error))
+					}
+					return err(new UnexpectedError("Forced mid-batch failure", null))
+				})
+
+				expect(txRes.isErr()).toBe(true)
+
+				const after = await getService.execute(makeCtx(new AbortController().signal))
+				if (after.isErr()) {
+					throw after.error
+				}
+				const monAfter = after.value.find((r) => r.id === mon.id)
+				expect(monAfter?.openTime).toBe("09:00")
+				expect(monAfter?.closeTime).toBe("18:00")
+				expect(monAfter?.isOpen).toBe(true)
+				expect(monAfter?.updatedAt).toBe(mon.updatedAt)
+			})
+
+			test("repo methods return RequestAbortedError immediately without touching DB when already aborted", async () => {
+				let dbTouches = 0
+				const neverUsedTx = {
+					selectFrom() {
+						dbTouches++
+						throw new Error("DB must not be touched when aborted")
+					},
+					updateTable() {
+						dbTouches++
+						throw new Error("DB must not be touched when aborted")
+					},
+				} as unknown as Transaction<DB>
+
+				const repo = new PgClinicBusinessHoursRepository(neverUsedTx)
+				const controller = new AbortController()
+				controller.abort("client disconnected")
+				const ctx = makeCtx(controller.signal)
+
+				const findRes = await repo.findByIdsForUpdate(ctx, [1, 2])
+				expect(findRes.isErr()).toBe(true)
+				if (findRes.isErr()) {
+					expect(findRes.error).toBeInstanceOf(RequestAbortedError)
+				}
+
+				const updateRes = await repo.applyUpdate(ctx, 1, { openTime: "08:00" })
+				expect(updateRes.isErr()).toBe(true)
+				if (updateRes.isErr()) {
+					expect(updateRes.error).toBeInstanceOf(RequestAbortedError)
+				}
+
+				expect(dbTouches).toBe(0)
+			})
+
 			test("returns RequestAbortedError when signal is aborted", async () => {
 				const controller = new AbortController()
 				controller.abort("client disconnected")

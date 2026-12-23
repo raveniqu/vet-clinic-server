@@ -4,12 +4,16 @@ import { type LogRecord, configure, reset } from "@logtape/logtape"
 import { err, ok } from "neverthrow"
 
 import { createApp } from "src/app"
-import { DomainValidationError, NotFoundError, RequestAbortedError, UnauthorizedError, UnexpectedError } from "src/core/errors"
+import { NotFoundError, RequestAbortedError, UnauthorizedError, UnexpectedError } from "src/core/errors"
+import type { UnitOfWork } from "src/core/unit-of-work"
+import type { ClinicBusinessHourColumnChanges, ClinicBusinessHourDbSnapshot } from "src/module/clinic-settings/domain/clinic-business-hours.domain"
+import type { ClinicBusinessHoursUnitOfWorkRepos } from "src/module/clinic-settings/domain/clinic-business-hours.repo"
 import { createClinicSettingsRoutes } from "src/module/clinic-settings/routes"
 import { createClinicProfileRoutes } from "src/module/clinic-settings/routes/clinic-profile.routes"
-import type {
-	UpdateClinicBusinessHoursRequest,
-	UpdateClinicBusinessHoursUseCase,
+import {
+	type UpdateClinicBusinessHoursRequest,
+	UpdateClinicBusinessHoursService,
+	type UpdateClinicBusinessHoursUseCase,
 } from "src/module/clinic-settings/use-case/command/update-clinic-business-hours/update-clinic-business-hours.service"
 import type { UpdateClinicProfileUseCase } from "src/module/clinic-settings/use-case/command/update-clinic-profile/update-clinic-profile.service"
 import type {
@@ -282,6 +286,44 @@ describe("Clinic business hours routes", () => {
 
 				expect(response.status).toBe(204)
 			})
+
+			test("returns 204 on total no-op without calling applyUpdate", async () => {
+				const existingRows: readonly ClinicBusinessHourDbSnapshot[] = [
+					{ id: 1, dayOfWeek: 1, openTime: "09:00", closeTime: "18:00", isOpen: true },
+					{ id: 2, dayOfWeek: 2, openTime: "10:00", closeTime: "17:30", isOpen: false },
+				]
+				let applyUpdateCalls = 0
+				const uow: UnitOfWork<ClinicBusinessHoursUnitOfWorkRepos> = {
+					async run(fn) {
+						return fn({
+							clinicBusinessHours: {
+								async findByIdsForUpdate(_ctx, ids) {
+									const idSet = new Set(ids)
+									return ok(existingRows.filter((r) => idSet.has(r.id)))
+								},
+								async applyUpdate(_ctx, _id, _changes: ClinicBusinessHourColumnChanges) {
+									applyUpdateCalls++
+									return ok(undefined)
+								},
+							},
+						})
+					},
+				}
+
+				const app = makeTestApp({ updateService: new UpdateClinicBusinessHoursService(uow) })
+
+				const response = await app.handle(
+					makePutRequest({
+						business_hours: [
+							{ id: 1, open_time: "09:00", close_time: "18:00", is_open: true },
+							{ id: 2, open_time: "10:00", close_time: "17:30", is_open: false },
+						],
+					})
+				)
+
+				expect(response.status).toBe(204)
+				expect(applyUpdateCalls).toBe(0)
+			})
 		})
 
 		describe("Unhappy cases", () => {
@@ -346,25 +388,48 @@ describe("Clinic business hours routes", () => {
 				}
 			})
 
-			test("returns 422 on DomainValidationError (e.g. duplicate id or close_time <= open_time)", async () => {
-				const app = makeTestApp({
-					updateService: {
-						async execute() {
-							return err(new DomainValidationError("Field 'close_time' must be greater than 'open_time' for id 1."))
-						},
+			test("returns 422 via real service without opening UoW on duplicate id or close_time <= open_time (open or closed)", async () => {
+				let uowCalls = 0
+				const failingUow: UnitOfWork<ClinicBusinessHoursUnitOfWorkRepos> = {
+					async run() {
+						uowCalls++
+						throw new Error("UoW must not be called on domain validation failure")
 					},
-				})
+				}
+				const app = makeTestApp({ updateService: new UpdateClinicBusinessHoursService(failingUow) })
 
-				const res = await app.handle(
-					makePutRequest({
-						business_hours: [{ id: 1, open_time: "18:00", close_time: "09:00", is_open: false }],
+				const cases = [
+					{
+						payload: {
+							business_hours: [
+								{ id: 1, open_time: "09:00", close_time: "18:00", is_open: true },
+								{ id: 1, open_time: "10:00", close_time: "17:00", is_open: true },
+							],
+						},
+						expectedMessage: "Duplicate business hour id in request: 1.",
+					},
+					{
+						payload: {
+							business_hours: [{ id: 1, open_time: "18:00", close_time: "09:00", is_open: true }],
+						},
+						expectedMessage: "Field 'close_time' must be greater than 'open_time' for id 1.",
+					},
+					{
+						payload: {
+							business_hours: [{ id: 2, open_time: "18:00", close_time: "18:00", is_open: false }],
+						},
+						expectedMessage: "Field 'close_time' must be greater than 'open_time' for id 2.",
+					},
+				]
+
+				for (const c of cases) {
+					const res = await app.handle(makePutRequest(c.payload))
+					expect(res.status).toBe(422)
+					expect((await res.json()) as ErrorResponseBody).toEqual({
+						error_message: c.expectedMessage,
 					})
-				)
-
-				expect(res.status).toBe(422)
-				expect((await res.json()) as ErrorResponseBody).toEqual({
-					error_message: "Field 'close_time' must be greater than 'open_time' for id 1.",
-				})
+				}
+				expect(uowCalls).toBe(0)
 			})
 
 			test("returns 404 on NotFoundError", async () => {

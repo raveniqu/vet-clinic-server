@@ -1,7 +1,7 @@
 import { type Transaction, sql } from "kysely"
 import { type Result, ResultAsync, err, ok } from "neverthrow"
 
-import { UnexpectedError, mapPgError } from "src/core/errors"
+import { RequestAbortedError, UnexpectedError, mapPgError } from "src/core/errors"
 import type { RequestContext } from "src/core/request-context"
 import type { ClinicBusinessHourColumnChanges, ClinicBusinessHourDbSnapshot } from "src/module/clinic-settings/domain/clinic-business-hours.domain"
 import type { ClinicBusinessHoursRepository } from "src/module/clinic-settings/domain/clinic-business-hours.repo"
@@ -15,7 +15,11 @@ export class PgClinicBusinessHoursRepository implements ClinicBusinessHoursRepos
 		this.tx = tx
 	}
 
-	async findByIdsForUpdate(_ctx: RequestContext, ids: readonly number[]): Promise<Result<readonly ClinicBusinessHourDbSnapshot[], UnexpectedError>> {
+	async findByIdsForUpdate(ctx: RequestContext, ids: readonly number[]): Promise<Result<readonly ClinicBusinessHourDbSnapshot[], RequestAbortedError | UnexpectedError>> {
+		if (ctx.signal.aborted) {
+			return err(new RequestAbortedError("Request aborted", ctx.signal.reason))
+		}
+
 		if (ids.length === 0) {
 			return ok([])
 		}
@@ -30,9 +34,9 @@ export class PgClinicBusinessHoursRepository implements ClinicBusinessHoursRepos
 			)
 			.orderBy("id", "asc")
 			.forUpdate()
-			.execute()
+			.execute({ signal: ctx.signal })
 
-		const result = await ResultAsync.fromPromise(query, mapUnexpectedPgError)
+		const result = await ResultAsync.fromPromise(query, (error) => mapWriteError(error, ctx.signal))
 		if (result.isErr()) {
 			return err(result.error)
 		}
@@ -49,7 +53,11 @@ export class PgClinicBusinessHoursRepository implements ClinicBusinessHoursRepos
 		return ok(snapshots)
 	}
 
-	async applyUpdate(_ctx: RequestContext, id: number, changes: ClinicBusinessHourColumnChanges): Promise<Result<void, UnexpectedError>> {
+	async applyUpdate(ctx: RequestContext, id: number, changes: ClinicBusinessHourColumnChanges): Promise<Result<void, RequestAbortedError | UnexpectedError>> {
+		if (ctx.signal.aborted) {
+			return err(new RequestAbortedError("Request aborted", ctx.signal.reason))
+		}
+
 		const updateSet = {
 			...(changes.openTime !== undefined ? { open_time: `${changes.openTime}:00` } : {}),
 			...(changes.closeTime !== undefined ? { close_time: `${changes.closeTime}:00` } : {}),
@@ -57,9 +65,9 @@ export class PgClinicBusinessHoursRepository implements ClinicBusinessHoursRepos
 			updated_at: sql<Date>`NOW()`,
 		}
 
-		const query = this.tx.updateTable("clinic_business_hours").set(updateSet).where("id", "=", String(id)).execute()
+		const query = this.tx.updateTable("clinic_business_hours").set(updateSet).where("id", "=", String(id)).execute({ signal: ctx.signal })
 
-		const result = await ResultAsync.fromPromise(query, mapUnexpectedPgError)
+		const result = await ResultAsync.fromPromise(query, (error) => mapWriteError(error, ctx.signal))
 		if (result.isErr()) {
 			return err(result.error)
 		}
@@ -68,7 +76,10 @@ export class PgClinicBusinessHoursRepository implements ClinicBusinessHoursRepos
 	}
 }
 
-function mapUnexpectedPgError(error: unknown): UnexpectedError {
+function mapWriteError(error: unknown, signal: AbortSignal): RequestAbortedError | UnexpectedError {
+	if (signal.aborted) {
+		return new RequestAbortedError("Request aborted", error)
+	}
 	const mapped = mapPgError(error)
 	return mapped instanceof UnexpectedError ? mapped : new UnexpectedError(mapped.message, error)
 }

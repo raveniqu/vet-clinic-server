@@ -26,8 +26,8 @@ function makeSnapshots(): readonly ClinicBusinessHourDbSnapshot[] {
 
 function makeFakeUow(options: {
 	readonly rows?: readonly ClinicBusinessHourDbSnapshot[]
-	readonly onFindForUpdate?: (ids: readonly number[]) => void
-	readonly onApplyUpdate?: (id: number, changes: ClinicBusinessHourColumnChanges) => Promise<Result<void, UnexpectedError>>
+	readonly onFindForUpdate?: (ids: readonly number[]) => Promise<Result<readonly ClinicBusinessHourDbSnapshot[], RequestAbortedError | UnexpectedError>> | undefined
+	readonly onApplyUpdate?: (id: number, changes: ClinicBusinessHourColumnChanges) => Promise<Result<void, RequestAbortedError | UnexpectedError>>
 	readonly onAbortDuringTx?: () => void
 }): {
 	readonly uow: UnitOfWork<ClinicBusinessHoursUnitOfWorkRepos>
@@ -51,7 +51,10 @@ function makeFakeUow(options: {
 				clinicBusinessHours: {
 					async findByIdsForUpdate(_ctx, ids) {
 						calls.lockedIds.push([...ids])
-						options.onFindForUpdate?.(ids)
+						const override = options.onFindForUpdate?.(ids)
+						if (override !== undefined) {
+							return override
+						}
 						options.onAbortDuringTx?.()
 						const idSet = new Set(ids)
 						return ok(rows.filter((r) => idSet.has(r.id)))
@@ -192,6 +195,60 @@ describe("UpdateClinicBusinessHoursService", () => {
 					return
 				}
 				expect(result.error).toBeInstanceOf(RequestAbortedError)
+			})
+
+			test("stops subsequent applyUpdate calls and returns RequestAbortedError when aborted mid-loop", async () => {
+				const { ctx, controller } = makeCtx(false)
+				const { uow, calls } = makeFakeUow({
+					onApplyUpdate: async () => {
+						controller.abort("disconnected mid-loop")
+						return ok(undefined)
+					},
+				})
+				const service = new UpdateClinicBusinessHoursService(uow)
+
+				const result = await service.execute(ctx, {
+					items: [
+						{ id: 1, openTime: "08:00", closeTime: "18:00", isOpen: true },
+						{ id: 2, openTime: "08:30", closeTime: "18:00", isOpen: true },
+						{ id: 3, openTime: "09:00", closeTime: "17:00", isOpen: false },
+					],
+				})
+
+				expect(calls.updates).toHaveLength(1)
+				expect(result.isErr()).toBe(true)
+				if (result.isOk()) {
+					return
+				}
+				expect(result.error).toBeInstanceOf(RequestAbortedError)
+			})
+
+			test("propagates RequestAbortedError returned by findByIdsForUpdate and applyUpdate", async () => {
+				const { ctx } = makeCtx(false)
+				const findAbort = new RequestAbortedError("aborted during lock", null)
+				const { uow: findAbortUow, calls: findAbortCalls } = makeFakeUow({
+					onFindForUpdate: async () => err(findAbort),
+				})
+				const findAbortRes = await new UpdateClinicBusinessHoursService(findAbortUow).execute(ctx, {
+					items: [{ id: 1, openTime: "08:00", closeTime: "18:00", isOpen: true }],
+				})
+				expect(findAbortCalls.updates).toEqual([])
+				expect(findAbortRes.isErr()).toBe(true)
+				if (findAbortRes.isErr()) {
+					expect(findAbortRes.error).toBe(findAbort)
+				}
+
+				const applyAbort = new RequestAbortedError("aborted during write", null)
+				const { uow: applyAbortUow } = makeFakeUow({
+					onApplyUpdate: async () => err(applyAbort),
+				})
+				const applyAbortRes = await new UpdateClinicBusinessHoursService(applyAbortUow).execute(ctx, {
+					items: [{ id: 1, openTime: "08:00", closeTime: "18:00", isOpen: true }],
+				})
+				expect(applyAbortRes.isErr()).toBe(true)
+				if (applyAbortRes.isErr()) {
+					expect(applyAbortRes.error).toBe(applyAbort)
+				}
 			})
 
 			test("propagates UnexpectedError from applyUpdate", async () => {

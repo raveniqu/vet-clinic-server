@@ -12,13 +12,6 @@ export type UpdateClinicBusinessHourItemInput = {
 	readonly isOpen: boolean
 }
 
-export type NormalizedClinicBusinessHourItem = {
-	readonly id: number
-	readonly openTime: string
-	readonly closeTime: string
-	readonly isOpen: boolean
-}
-
 export type ClinicBusinessHourDbSnapshot = {
 	readonly id: number
 	readonly dayOfWeek: number
@@ -38,13 +31,15 @@ export type ClinicBusinessHourUpdateItem = {
 	readonly changes: ClinicBusinessHourColumnChanges
 }
 
-export function validateClinicBusinessHoursUpdate(items: readonly UpdateClinicBusinessHourItemInput[]): Result<readonly NormalizedClinicBusinessHourItem[], DomainValidationError> {
+export function validateClinicBusinessHoursUpdate(
+	items: readonly UpdateClinicBusinessHourItemInput[]
+): Result<readonly UpdateClinicBusinessHourItemInput[], DomainValidationError> {
 	if (items.length === 0 || items.length > MAX_WEEKDAYS) {
 		return err(new DomainValidationError(`Field 'business_hours' must contain between 1 and ${MAX_WEEKDAYS} items.`))
 	}
 
 	const seenIds = new Set<number>()
-	const normalized: NormalizedClinicBusinessHourItem[] = []
+	const normalized: UpdateClinicBusinessHourItemInput[] = []
 
 	for (const item of items) {
 		if (!Number.isSafeInteger(item.id) || item.id < 1) {
@@ -78,7 +73,7 @@ export function validateClinicBusinessHoursUpdate(items: readonly UpdateClinicBu
 
 export function planClinicBusinessHoursUpdate(
 	existingRows: readonly ClinicBusinessHourDbSnapshot[],
-	nextItems: readonly NormalizedClinicBusinessHourItem[]
+	nextItems: readonly UpdateClinicBusinessHourItemInput[]
 ): readonly ClinicBusinessHourUpdateItem[] {
 	const existingById = new Map<number, ClinicBusinessHourDbSnapshot>()
 	for (const row of existingRows) {
