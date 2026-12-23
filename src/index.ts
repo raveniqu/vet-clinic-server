@@ -2,6 +2,7 @@ import { getLogger } from "@logtape/logtape"
 
 import { createApp } from "src/app"
 import { createAuthModule } from "src/module/auth"
+import { createClinicSettingsModule } from "src/module/clinic-settings"
 import { createEmergencyRegistrationModule } from "src/module/emergency-registration"
 import { createOwnerModule } from "src/module/owner"
 import { createPetModule } from "src/module/pet"
@@ -65,6 +66,11 @@ const emergencyRegistrationModule = createEmergencyRegistrationModule({
 	clock: clock,
 })
 
+const clinicSettingsModule = createClinicSettingsModule({
+	rwDb: db.rw,
+	roDb: db.ro,
+})
+
 const app = createApp({
 	nodeEnv: conf.NODE_ENV,
 	corsOrigins: conf.CORS_ORIGINS,
@@ -79,6 +85,7 @@ const app = createApp({
 	ownerRoutes: ownerModule.routes,
 	petRoutes: petModule.routes,
 	emergencyRegistrationRoutes: emergencyRegistrationModule.routes,
+	clinicSettingsRoutes: clinicSettingsModule.routes,
 }).listen({
 	port: conf.PORT,
 	maxRequestBodySize: 7 * 1024 * 1024, // 7 MB cap

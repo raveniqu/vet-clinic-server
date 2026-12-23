@@ -13,43 +13,54 @@ Backend-only API for `vet-clinic-server` (no frontend code). Detailed implementa
 
 ## 2. Navigation Pointers
 
-| Topic | Location |
-|---|---|
-| Detailed coding, CQRS, Elysia, DB, security, test rules | [CODING_STANDARDS.md](./CODING_STANDARDS.md) |
-| Domain glossary & architecture decisions (ADRs) | [GLOSSARY.md](./GLOSSARY.md), [docs/adr/](./docs/adr/), [docs/agents/domain.md](./docs/agents/domain.md) |
-| GitHub issue tracker conventions | [docs/agents/issue-tracker.md](./docs/agents/issue-tracker.md) |
-| API, Elysia & SQL conventions | [.agents/rules/api-and-sql-conventions.md](./.agents/rules/api-and-sql-conventions.md) |
-| Feature delivery workflow & post-merge closeout | [.agents/rules/feature-workflow.md](./.agents/rules/feature-workflow.md), [.agents/rules/issue-closeout.md](./.agents/rules/issue-closeout.md) |
-| Apidog specs, Cloud Mocks & E2E testing | [.agents/skills/apidog-e2e/SKILL.md](./.agents/skills/apidog-e2e/SKILL.md) |
+| Topic                                                   | Location                                                                                                                                       |
+| ------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------- |
+| Detailed coding, CQRS, Elysia, DB, security, test rules | [CODING_STANDARDS.md](./CODING_STANDARDS.md)                                                                                                   |
+| Domain glossary & architecture decisions (ADRs)         | [GLOSSARY.md](./GLOSSARY.md), [docs/adr/](./docs/adr/), [docs/agents/domain.md](./docs/agents/domain.md)                                       |
+| GitHub issue tracker conventions                        | [docs/agents/issue-tracker.md](./docs/agents/issue-tracker.md)                                                                                 |
+| API, Elysia & SQL conventions                           | [.agents/rules/api-and-sql-conventions.md](./.agents/rules/api-and-sql-conventions.md)                                                         |
+| Feature delivery workflow & post-merge closeout         | [.agents/rules/feature-workflow.md](./.agents/rules/feature-workflow.md), [.agents/rules/issue-closeout.md](./.agents/rules/issue-closeout.md) |
+| Apidog specs, Cloud Mocks & E2E testing                 | [.agents/skills/apidog-e2e/SKILL.md](./.agents/skills/apidog-e2e/SKILL.md)                                                                     |
 
 ## 3. Stack
 
 - **Runtime:** Bun (ESM, `"type": "module"`) + TypeScript (`strict`, `noUncheckedIndexedAccess`, `noImplicitOverride`, `noPropertyAccessFromIndexSignature`, `noUnusedLocals/Parameters`).
-- **HTTP:** Elysia + `@elysiajs/cors`. API specs live externally in Apidog: do **not** add `@elysiajs/openapi` or Swagger plugins.
+- **HTTP:** Elysia + `@elysiajs/cors`. API specs live externally in Apidog.
 - **DB:** PostgreSQL via `postgres` (`postgres.js`) + Kysely (`kysely-postgres-js`), separate RW (`db.rw`) and RO (`db.ro`) pools. Types via `kysely-codegen`.
 - **Errors / Logging / Auth:** `neverthrow`, LogTape (`@logtape/logtape`, `@logtape/elysia`), opaque `session_id` cookie (`@cacheable/node-cache`).
 - **Tooling:** Biome, Husky + lint-staged, `bun:test`.
 
-## 4. Commands
+## 4. Proof commands
 
 ```bash
-bun run dev              # watch mode
-bun run start
-bun run build            # bun build --compile -> ./server at repo root
-bun run lint             # biome check (includes useBlockStatements, noConsole)
-bun run lint:fix
+# Core verification gate
 bun run format
+bun run lint             # biome check (includes useBlockStatements, noConsole)
 bun run lint:boundaries  # architecture & boundary linter (also in pre-commit)
 bunx tsc --noEmit
-bun run test             # bun test (skips *.integration.test.ts; fast, Docker-free)
-bun run test:integration # bun test integration.test.ts (Testcontainers PG 18)
+bun run test             # bun test --check (skips *.integration.test.ts; fast, Docker-free)
+bun run build            # bun build --compile -> ./server at repo root (CI parity)
+
+# Env-dependent proofs (run when relevant)
+bun run test:integration # Testcontainers PG 18 (needs Docker; run on SQL/repo/DDL changes)
+bun run test:e2e         # PORT=3001 server + Apidog Regression Suite (needs local DB + network)
+
+# Dev & utility
+bun run dev              # watch mode
+bun run start
+bun run lint:fix
 bun run db:types         # kysely-codegen -> src/shared/db/generated/db.d.ts
-bun run test:e2e         # start PORT=3001 server, run Apidog Regression Suite, cleanup
 ```
 
-Before declaring work done: `bun run format && bun run lint && bun run lint:boundaries && bunx tsc --noEmit && bun run test`, zero errors. Always use `bun run test` (bare `bun test` skips `--check`).
+## 5. Done means
 
-## 5. Repository Structure & Dependency Boundaries
+- Core gate passes with zero errors: `bun run format && bun run lint && bun run lint:boundaries && bunx tsc --noEmit && bun run test && bun run build` (skip `bun run build` on docs-only changes; ignore upstream `@logtape/elysia` `fnOrigin` compile warning when exit code is `0`).
+- Always use `bun run test` (bare `bun test` skips `--check`).
+- Schema changes update `db/<table>/{schema,index}.sql` and regenerate `src/shared/db/generated/db.d.ts` via `bun run db:types`.
+- Behavior changes include unit/route tests (happy, unhappy, exception/abort paths) with no PII in logs or 500 responses.
+- Git branch follows `<type>/<description>` in kebab-case. Allowed types: `feature`, `bugfix`, `hotfix`, `release`, `refactor`, `docs`, `chore`, `build`, `test`, `improve`, `dependency`, `experimental`.
+
+## 6. Ownership
 
 - **Folder names singular:** `module/`, `repository/`, `use-case/`, `command/`, `query/`, `seed/`.
 - **Locality:** keep files, helpers, request/response types next to their caller; promote only when ≥2 callers share it.
@@ -58,7 +69,7 @@ Before declaring work done: `bun run format && bun run lint && bun run lint:boun
 ```text
 ├── db/
 │   ├── postgres_user_roles.sql   # roles & grants; run by hand as root_superuser
-│   └── <table>/                  # schema.sql + index.sql per table (sole DDL source)
+│   └── <table>/                  # schema.sql + index.sql (+ seed.sql) per table (sole DDL source)
 ├── scripts/
 │   ├── check-layer-boundaries.ts # boundary/import/env checks
 │   └── run-apidog-e2e-local.sh   # local Apidog runner
@@ -71,18 +82,18 @@ Before declaring work done: `bun run format && bun run lint && bun run lint:boun
     │   ├── logger/logtape.ts
     │   ├── http/                 # auth-plugin, error-plugin, health-plugin, logger-plugin, security-plugin
     │   └── db/                   # client.ts (RW/RO), kysely-uow.ts, generated/db.d.ts
-    └── module/<feature>/         # index.ts (facade), contracts.ts, routes.ts, domain/, use-case/, repository/
+    └── module/<feature>/         # index.ts (facade), contracts, routes, domain/, use-case/, repository/
 ```
 
-### Hard Boundaries (enforced by `bun run lint:boundaries` & Biome)
+## 7. Never
 
-- Never import `elysia`, `kysely`, or `postgres` in `src/core/` or `module/<feature>/domain/`.
+Enforced by `bun run lint:boundaries`, Biome, or repo policy:
+
+- Never import `elysia`, `kysely`, or `postgres` in `src/core/` or `src/module/<feature>/domain/`.
 - Never import `kysely` or `postgres` in `use-case/` or `routes*.ts` (Kysely lives only in `repository/`).
 - Never import another module's internals (`domain/`, `repository/`, `use-case/`); cross-module = root `index.ts` facade.
 - Never bind a port or read `process.env` in `src/app.ts` or feature modules.
-- Never hand-edit `src/shared/db/generated/db.d.ts` (regenerate via `bun run db:types`) and never read/echo `.env.local` or `.env.docker`.
-- No barrel `index.ts` in subfolders; use `src/...` path aliases (no `../../`); no `sql.raw()`; no `console.*`.
-
-## 6. Git
-
-- **Branch names:** `<type>/<description>` in kebab-case. Allowed types: `feature`, `bugfix`, `hotfix`, `release`, `refactor`, `docs`, `chore`, `build`, `test`, `improve`, `dependency`, `experimental`.
+- Never hand-edit `src/shared/db/generated/db.d.ts` (regenerate via `bun run db:types`).
+- Never read or echo `.env.local` or `.env.docker`.
+- Never add `@elysiajs/openapi` or Swagger plugins (API specs live in Apidog).
+- Never create barrel `index.ts` in subfolders, use `../../` relative imports (use `src/...` path aliases), use `sql.raw()`, or call `console.*`.

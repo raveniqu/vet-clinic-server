@@ -15,6 +15,24 @@ export type Numeric = ColumnType<string, number | string, number | string>;
 
 export type Timestamp = ColumnType<Date, Date | string, Date | string>;
 
+export interface ClinicProfile {
+  address_line: string | null;
+  clinic_name: string;
+  created_at: Generated<Timestamp>;
+  district: string | null;
+  id: Generated<Int8>;
+  is_vat_registered: Generated<boolean>;
+  license_no: string | null;
+  line_oa_id: string | null;
+  phone_no: string | null;
+  postal_code: string | null;
+  province: string | null;
+  subdistrict: string | null;
+  tax_id: string | null;
+  updated_at: Generated<Timestamp>;
+  vat_rate: Numeric;
+}
+
 export interface OwnerAddresses {
   address_line: string;
   created_at: Generated<Timestamp>;
@@ -114,6 +132,7 @@ export interface RunningNumberSequences {
 }
 
 export interface DB {
+  clinic_profile: ClinicProfile;
   owner_addresses: OwnerAddresses;
   owner_consents: OwnerConsents;
   owners: Owners;

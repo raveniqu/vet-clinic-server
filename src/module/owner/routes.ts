@@ -6,6 +6,7 @@ import { type Result, err, ok } from "neverthrow"
 import { ConflictError, DomainValidationError, NotFoundError, RequestAbortedError } from "src/core/errors"
 import { newAuthPlugin } from "src/shared/http/auth-plugin"
 import type { ErrorResponseBody } from "src/shared/http/error-plugin"
+import { parseCanonicalPositiveInt } from "src/shared/http/parse-canonical-positive-int"
 import {
 	type GetOwnerResponse,
 	type ListOwnerItem,
@@ -33,19 +34,7 @@ type OwnerRoutesDeps = {
 	readonly listOwnersService: ListOwnersUseCase
 }
 
-const CANONICAL_POSITIVE_INT_PATTERN = /^[1-9][0-9]*$/
 const RFC3339_DATETIME_PATTERN = /^(\d{4})-(\d{2})-(\d{2})[Tt](\d{2}):(\d{2}):(\d{2})(?:\.\d+)?(?:[Zz]|([+-])(\d{2}):(\d{2}))$/
-
-function parseCanonicalPositiveInt(raw: string): number | null {
-	if (!CANONICAL_POSITIVE_INT_PATTERN.test(raw)) {
-		return null
-	}
-	const parsed = Number(raw)
-	if (!Number.isSafeInteger(parsed) || parsed < 1 || String(parsed) !== raw) {
-		return null
-	}
-	return parsed
-}
 
 function parseRfc3339DateTime(raw: string): Date | null {
 	const match = RFC3339_DATETIME_PATTERN.exec(raw)

@@ -1,6 +1,7 @@
 import { Elysia } from "elysia"
 
 import type { AuthRoutes } from "src/module/auth"
+import type { ClinicSettingsRoutes } from "src/module/clinic-settings"
 import type { EmergencyRegistrationRoutes } from "src/module/emergency-registration"
 import type { OwnerRoutes } from "src/module/owner"
 import type { PetRoutes } from "src/module/pet"
@@ -19,6 +20,7 @@ type CreateAppDeps = {
 	readonly ownerRoutes?: OwnerRoutes
 	readonly petRoutes?: PetRoutes
 	readonly emergencyRegistrationRoutes?: EmergencyRegistrationRoutes
+	readonly clinicSettingsRoutes?: ClinicSettingsRoutes
 }
 
 export function createApp(deps: CreateAppDeps) {
@@ -32,5 +34,6 @@ export function createApp(deps: CreateAppDeps) {
 	const withAuth = deps.authRoutes !== undefined ? base.use(deps.authRoutes) : base
 	const withOwner = deps.ownerRoutes !== undefined ? withAuth.use(deps.ownerRoutes) : withAuth
 	const withPet = deps.petRoutes !== undefined ? withOwner.use(deps.petRoutes) : withOwner
-	return deps.emergencyRegistrationRoutes !== undefined ? withPet.use(deps.emergencyRegistrationRoutes) : withPet
+	const withEmergency = deps.emergencyRegistrationRoutes !== undefined ? withPet.use(deps.emergencyRegistrationRoutes) : withPet
+	return deps.clinicSettingsRoutes !== undefined ? withEmergency.use(deps.clinicSettingsRoutes) : withEmergency
 }
