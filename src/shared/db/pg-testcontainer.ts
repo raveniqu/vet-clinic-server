@@ -25,6 +25,8 @@ const DDL_FILES = [
 	"pet_weights/index.sql",
 	"clinic_profile/schema.sql",
 	"clinic_profile/index.sql",
+	"clinic_business_hours/schema.sql",
+	"clinic_business_hours/index.sql",
 ] as const
 
 export type TestPostgres = {

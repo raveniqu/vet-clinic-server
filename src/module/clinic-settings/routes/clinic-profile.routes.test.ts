@@ -5,15 +5,19 @@ import { err, ok } from "neverthrow"
 
 import { createApp } from "src/app"
 import { DomainValidationError, NotFoundError, RequestAbortedError, UnauthorizedError, UnexpectedError } from "src/core/errors"
-import type { AuthGuardDeps } from "src/shared/http/auth-plugin"
-import type { ErrorResponseBody } from "src/shared/http/error-plugin"
-import { createClinicSettingsRoutes } from "./routes"
+import { createClinicSettingsRoutes } from "src/module/clinic-settings/routes"
+import type { UpdateClinicBusinessHoursUseCase } from "src/module/clinic-settings/use-case/command/update-clinic-business-hours/update-clinic-business-hours.service"
 import {
 	type UpdateClinicProfileRequest,
 	UpdateClinicProfileService,
 	type UpdateClinicProfileUseCase,
-} from "./use-case/command/update-clinic-profile/update-clinic-profile.service"
-import type { GetClinicProfileResult, GetClinicProfileUseCase } from "./use-case/query/get-clinic-profile/get-clinic-profile.service"
+} from "src/module/clinic-settings/use-case/command/update-clinic-profile/update-clinic-profile.service"
+import type { GetClinicBusinessHoursUseCase } from "src/module/clinic-settings/use-case/query/get-clinic-business-hours/get-clinic-business-hours.service"
+import type { GetClinicProfileResult, GetClinicProfileUseCase } from "src/module/clinic-settings/use-case/query/get-clinic-profile/get-clinic-profile.service"
+import type { AuthGuardDeps } from "src/shared/http/auth-plugin"
+import type { ErrorResponseBody } from "src/shared/http/error-plugin"
+import { createClinicBusinessHoursRoutes } from "./clinic-business-hours.routes"
+import { createClinicProfileRoutes } from "./clinic-profile.routes"
 
 const sampleProfile: GetClinicProfileResult = {
 	id: 1,
@@ -63,6 +67,18 @@ const unusedUpdateService: UpdateClinicProfileUseCase = {
 	},
 }
 
+const unusedGetBusinessHoursService: GetClinicBusinessHoursUseCase = {
+	async execute() {
+		return ok([])
+	},
+}
+
+const unusedUpdateBusinessHoursService: UpdateClinicBusinessHoursUseCase = {
+	async execute() {
+		return ok(undefined)
+	},
+}
+
 function makeTestApp(options: {
 	readonly getService?: GetClinicProfileUseCase
 	readonly updateService?: UpdateClinicProfileUseCase
@@ -73,8 +89,14 @@ function makeTestApp(options: {
 		corsOrigins: ["http://localhost:3000"],
 		authGuard: options.authGuard,
 		clinicSettingsRoutes: createClinicSettingsRoutes({
-			getClinicProfileService: options.getService ?? unusedGetService,
-			updateClinicProfileService: options.updateService ?? unusedUpdateService,
+			profileRoutes: createClinicProfileRoutes({
+				getClinicProfileService: options.getService ?? unusedGetService,
+				updateClinicProfileService: options.updateService ?? unusedUpdateService,
+			}),
+			businessHoursRoutes: createClinicBusinessHoursRoutes({
+				getClinicBusinessHoursService: unusedGetBusinessHoursService,
+				updateClinicBusinessHoursService: unusedUpdateBusinessHoursService,
+			}),
 		}),
 	})
 }
