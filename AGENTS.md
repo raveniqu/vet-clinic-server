@@ -21,6 +21,8 @@ Backend-only API for `vet-clinic-server` (no frontend code). Detailed implementa
 | API, Elysia & SQL conventions                           | [.agents/rules/api-and-sql-conventions.md](./.agents/rules/api-and-sql-conventions.md)                                                         |
 | Feature delivery workflow & post-merge closeout         | [.agents/rules/feature-workflow.md](./.agents/rules/feature-workflow.md), [.agents/rules/issue-closeout.md](./.agents/rules/issue-closeout.md) |
 | Apidog specs, Cloud Mocks & E2E testing                 | [.agents/skills/apidog-e2e/SKILL.md](./.agents/skills/apidog-e2e/SKILL.md)                                                                     |
+| Sibling frontend schemas & UI features (read-only ref)  | `../vet-clinic-web/src/shared/schemas/`, `../vet-clinic-web/src/client/features/`                                                              |
+| Team DB schema Google Sheet (`gsheets` CLI)             | Spreadsheet ID `1huOlCgWG1mDMb2S3F_mletxo-NNT_hYeudgb6gMJ1to`                                                                                  |
 
 ## 3. Stack
 
@@ -80,7 +82,7 @@ bun run db:types         # kysely-codegen -> src/shared/db/generated/db.d.ts
     ├── shared/
     │   ├── config/env.ts         # only config file reading process.env
     │   ├── logger/logtape.ts
-    │   ├── http/                 # auth-plugin, error-plugin, health-plugin, logger-plugin, security-plugin
+    │   ├── http/                 # auth-plugin, error-plugin, health-plugin, logger-plugin, security-plugin, parse-canonical-positive-int
     │   └── db/                   # client.ts (RW/RO), kysely-uow.ts, generated/db.d.ts
     └── module/<feature>/         # index.ts (facade), contracts, routes, domain/, use-case/, repository/
 ```
@@ -96,4 +98,4 @@ Enforced by `bun run lint:boundaries`, Biome, or repo policy:
 - Never hand-edit `src/shared/db/generated/db.d.ts` (regenerate via `bun run db:types`).
 - Never read or echo `.env.local` or `.env.docker`.
 - Never add `@elysiajs/openapi` or Swagger plugins (API specs live in Apidog).
-- Never create barrel `index.ts` in subfolders, use `../../` relative imports (use `src/...` path aliases), use `sql.raw()`, or call `console.*`.
+- Never create barrel `index.ts` in subfolders, omit `normalize: false` on Elysia app/route plugins, use `../../` relative imports (use `src/...` path aliases), use `sql.raw()`, or call `console.*`.

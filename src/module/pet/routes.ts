@@ -13,7 +13,7 @@ export type PetRoutesDeps = {
 }
 
 export function createPetRoutes(deps: PetRoutesDeps) {
-	return new Elysia({ name: "pet-routes" }).use(deps.speciesRoutes).use(deps.readRoutes).use(deps.writeRoutes).use(deps.weightRoutes)
+	return new Elysia({ name: "pet-routes", normalize: false }).use(deps.speciesRoutes).use(deps.readRoutes).use(deps.writeRoutes).use(deps.weightRoutes)
 }
 
 export type PetRoutes = ReturnType<typeof createPetRoutes>

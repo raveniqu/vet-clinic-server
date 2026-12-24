@@ -15,6 +15,16 @@ export type Numeric = ColumnType<string, number | string, number | string>;
 
 export type Timestamp = ColumnType<Date, Date | string, Date | string>;
 
+export interface ClinicBusinessHours {
+  close_time: string;
+  created_at: Generated<Timestamp>;
+  day_of_week: number;
+  id: Generated<Int8>;
+  is_open: boolean;
+  open_time: string;
+  updated_at: Generated<Timestamp>;
+}
+
 export interface ClinicProfile {
   address_line: string | null;
   clinic_name: string;
@@ -132,6 +142,7 @@ export interface RunningNumberSequences {
 }
 
 export interface DB {
+  clinic_business_hours: ClinicBusinessHours;
   clinic_profile: ClinicProfile;
   owner_addresses: OwnerAddresses;
   owner_consents: OwnerConsents;
