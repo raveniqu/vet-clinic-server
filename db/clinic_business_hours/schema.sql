@@ -26,5 +26,8 @@ CREATE TABLE clinic_business_hours (
     ),
     CONSTRAINT chk_clinic_business_hours_time_range CHECK (
         close_time > open_time
+        AND close_time < TIME '24:00:00'
+        AND EXTRACT(SECOND FROM open_time) = 0
+        AND EXTRACT(SECOND FROM close_time) = 0
     )
 );

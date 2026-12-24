@@ -369,6 +369,11 @@ describe("Clinic business hours routes", () => {
 				const app = makeTestApp({})
 
 				const badPayloads: unknown[] = [
+					{},
+					{ business_hours: null },
+					{ business_hours: "nope" },
+					"not-an-object",
+					[],
 					{ business_hours: [{ id: 1, open_time: "09:00", close_time: "18:00" }] },
 					{ business_hours: [{ id: 1, open_time: "09:00", is_open: true }] },
 					{ business_hours: [{ id: 0, open_time: "09:00", close_time: "18:00", is_open: true }] },

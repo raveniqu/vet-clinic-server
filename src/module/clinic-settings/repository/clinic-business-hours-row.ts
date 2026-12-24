@@ -5,7 +5,7 @@ import type { ClinicBusinessHourDbSnapshot } from "src/module/clinic-settings/do
 import type { ClinicBusinessHourRecord } from "src/module/clinic-settings/use-case/query/clinic-business-hours-read.repo"
 import { parseSafePositiveInt8 } from "src/shared/db/pg-int8"
 
-const PG_TIME_TO_HHMM_PATTERN = /^((?:[01]\d|2[0-3]):[0-5]\d)(?::[0-5]\d(?:\.\d+)?)?$/
+const PG_TIME_TO_HHMM_PATTERN = /^((?:[01]\d|2[0-3]):[0-5]\d)(?::00(?:\.0+)?)?$/
 
 export const CLINIC_BUSINESS_HOURS_SNAPSHOT_COLUMNS = ["id", "day_of_week", "open_time", "close_time", "is_open"] as const
 

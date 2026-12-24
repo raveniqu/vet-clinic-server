@@ -106,10 +106,13 @@ describe("PgClinicBusinessHours repositories (integration)", () => {
 				}
 			})
 
-			test("chk_clinic_business_hours_time_range rejects close_time <= open_time", async () => {
+			test("chk_clinic_business_hours_time_range rejects close_time <= open_time, 24:00:00, and non-zero seconds", async () => {
 				for (const pair of [
 					{ open: "09:00:00", close: "09:00:00" },
 					{ open: "18:00:00", close: "09:00:00" },
+					{ open: "09:00:00", close: "24:00:00" },
+					{ open: "09:00:30", close: "18:00:00" },
+					{ open: "09:00:00", close: "18:00:00.5" },
 				]) {
 					let pgError: unknown = null
 					try {
