@@ -1,12 +1,14 @@
 import { type Result, err, ok } from "neverthrow"
 
 import { UnexpectedError } from "src/core/errors"
-import { type ServicePriceRecord, isServicePriceStatus } from "src/module/clinic-settings/domain/service-price.domain"
+import { type ServicePriceDbSnapshot, type ServicePriceRecord, isServicePriceStatus } from "src/module/clinic-settings/domain/service-price.domain"
 import { parseSafePositiveInt8 } from "src/shared/db/pg-int8"
 
-export const SERVICE_PRICE_COLUMNS = ["id", "service_catalog_id", "unit_price", "price_reason", "effective_from", "effective_to", "status", "created_at", "updated_at"] as const
+export const SERVICE_PRICE_SNAPSHOT_COLUMNS = ["id", "service_catalog_id", "unit_price", "price_reason", "effective_from", "effective_to", "status"] as const
 
-export type ServicePriceRow = {
+export const SERVICE_PRICE_COLUMNS = [...SERVICE_PRICE_SNAPSHOT_COLUMNS, "created_at", "updated_at"] as const
+
+export type ServicePriceSnapshotRow = {
 	readonly id: string
 	readonly service_catalog_id: string
 	readonly unit_price: string
@@ -14,11 +16,14 @@ export type ServicePriceRow = {
 	readonly effective_from: Date
 	readonly effective_to: Date | null
 	readonly status: string
+}
+
+export type ServicePriceRow = ServicePriceSnapshotRow & {
 	readonly created_at: Date
 	readonly updated_at: Date
 }
 
-export function toServicePriceRecord(row: ServicePriceRow): Result<ServicePriceRecord, UnexpectedError> {
+export function toServicePriceSnapshot(row: ServicePriceSnapshotRow): Result<ServicePriceDbSnapshot, UnexpectedError> {
 	const idResult = parseSafePositiveInt8(row.id, "service_prices.id")
 	if (idResult.isErr()) {
 		return err(idResult.error)
@@ -43,9 +48,26 @@ export function toServicePriceRecord(row: ServicePriceRow): Result<ServicePriceR
 		serviceCatalogId: catalogIdResult.value,
 		unitPrice: unitPrice === 0 ? 0 : unitPrice,
 		priceReason: row.price_reason,
-		effectiveFrom: row.effective_from.toISOString(),
-		effectiveTo: row.effective_to === null ? null : row.effective_to.toISOString(),
+		effectiveFrom: row.effective_from,
+		effectiveTo: row.effective_to,
 		status: row.status,
+	})
+}
+
+export function toServicePriceRecord(row: ServicePriceRow): Result<ServicePriceRecord, UnexpectedError> {
+	const snapshot = toServicePriceSnapshot(row)
+	if (snapshot.isErr()) {
+		return err(snapshot.error)
+	}
+
+	return ok({
+		id: snapshot.value.id,
+		serviceCatalogId: snapshot.value.serviceCatalogId,
+		unitPrice: snapshot.value.unitPrice,
+		priceReason: snapshot.value.priceReason,
+		effectiveFrom: snapshot.value.effectiveFrom.toISOString(),
+		effectiveTo: snapshot.value.effectiveTo === null ? null : snapshot.value.effectiveTo.toISOString(),
+		status: snapshot.value.status,
 		createdAt: row.created_at.toISOString(),
 		updatedAt: row.updated_at.toISOString(),
 	})

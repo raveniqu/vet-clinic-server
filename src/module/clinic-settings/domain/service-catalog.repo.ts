@@ -15,5 +15,5 @@ export interface ServiceCatalogRepository {
 export type ServiceCatalogUnitOfWorkRepos = {
 	readonly serviceCategories: ServiceCategoryRepository
 	readonly serviceCatalogs: ServiceCatalogRepository
-	readonly servicePrices: ServicePriceRepository
+	readonly servicePrices: Pick<ServicePriceRepository, "create">
 }

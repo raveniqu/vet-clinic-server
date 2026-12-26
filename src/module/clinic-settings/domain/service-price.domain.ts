@@ -1,6 +1,6 @@
 import { type Result, err, ok } from "neverthrow"
 
-import { DomainValidationError } from "src/core/errors"
+import { ConflictError, DomainValidationError } from "src/core/errors"
 
 export const SERVICE_PRICE_STATUSES = ["DRAFT", "ACTIVE", "ENDED", "CANCELLED"] as const
 export type ServicePriceStatus = (typeof SERVICE_PRICE_STATUSES)[number]
@@ -8,8 +8,12 @@ export type ServicePriceStatus = (typeof SERVICE_PRICE_STATUSES)[number]
 export const INITIAL_SERVICE_PRICE_STATUSES = ["DRAFT", "ACTIVE"] as const
 export type InitialServicePriceStatus = (typeof INITIAL_SERVICE_PRICE_STATUSES)[number]
 
+export const SERVICE_PRICE_TRANSITION_TARGET_STATUSES = ["ACTIVE", "ENDED", "CANCELLED"] as const
+export type ServicePriceTransitionTargetStatus = (typeof SERVICE_PRICE_TRANSITION_TARGET_STATUSES)[number]
+
 export const MAX_SERVICE_PRICE_AMOUNT = 999999999999.99
 export const MAX_SERVICE_PRICE_REASON_LENGTH = 300
+export const DEFAULT_AUTO_CLOSE_ACTIVE_OVERLAP = true
 
 const RFC3339_DATETIME_PATTERN = /^(\d{4})-(\d{2})-(\d{2})[Tt](\d{2}):(\d{2}):(\d{2})(?:\.\d+)?(?:[Zz]|([+-])(\d{2}):(\d{2}))$/
 
@@ -28,6 +32,67 @@ export type NormalizedNewServicePriceData = {
 	readonly effectiveTo: Date | null
 	readonly status: InitialServicePriceStatus
 }
+
+export type ServicePriceDbSnapshot = {
+	readonly id: number
+	readonly serviceCatalogId: number
+	readonly unitPrice: number
+	readonly priceReason: string | null
+	readonly effectiveFrom: Date
+	readonly effectiveTo: Date | null
+	readonly status: ServicePriceStatus
+}
+
+export type CreateServicePriceInput = CreateInitialServicePriceInput & {
+	readonly serviceCatalogId: number
+	readonly autoCloseActiveOverlap?: boolean
+}
+
+export type NormalizedCreateServicePriceData = NormalizedNewServicePriceData & {
+	readonly serviceCatalogId: number
+	readonly autoCloseActiveOverlap: boolean
+}
+
+export type UpdateServicePriceInput = {
+	readonly unitPrice: number
+	readonly priceReason: string | null
+	readonly effectiveFrom: string
+	readonly effectiveTo: string | null
+}
+
+export type NormalizedUpdateServicePriceData = {
+	readonly unitPrice: number
+	readonly priceReason: string | null
+	readonly effectiveFrom: Date
+	readonly effectiveTo: Date | null
+}
+
+export type ServicePriceDraftColumnChanges = {
+	unitPrice?: number
+	priceReason?: string | null
+	effectiveFrom?: Date
+	effectiveTo?: Date | null
+}
+
+export type ServicePriceDraftUpdatePlan = {
+	readonly hasChanges: boolean
+	readonly changes: ServicePriceDraftColumnChanges
+}
+
+export type ServicePriceOverlapAdjustment = {
+	readonly id: number
+	readonly effectiveTo: Date
+	readonly status: "ACTIVE" | "ENDED"
+}
+
+export type ServicePriceStatusTransitionPlan =
+	| { readonly hasChanges: false }
+	| {
+			readonly hasChanges: true
+			readonly status: ServicePriceTransitionTargetStatus
+			readonly effectiveTo?: Date
+			readonly overlapAdjustments: readonly ServicePriceOverlapAdjustment[]
+	  }
 
 export type ServicePriceRecord = {
 	readonly id: number
@@ -153,5 +218,154 @@ export function validateInitialServicePrice(input: CreateInitialServicePriceInpu
 		effectiveFrom: range.value.effectiveFrom,
 		effectiveTo: range.value.effectiveTo,
 		status: input.status,
+	})
+}
+
+export function validateCreateServicePrice(input: CreateServicePriceInput): Result<NormalizedCreateServicePriceData, DomainValidationError> {
+	const validated = validateInitialServicePrice(input)
+	if (validated.isErr()) {
+		return err(validated.error)
+	}
+
+	return ok({
+		...validated.value,
+		serviceCatalogId: input.serviceCatalogId,
+		autoCloseActiveOverlap: input.autoCloseActiveOverlap ?? DEFAULT_AUTO_CLOSE_ACTIVE_OVERLAP,
+	})
+}
+
+export function validateUpdateServicePrice(input: UpdateServicePriceInput): Result<NormalizedUpdateServicePriceData, DomainValidationError> {
+	const unitPrice = validateUnitPrice(input.unitPrice)
+	if (unitPrice.isErr()) {
+		return err(unitPrice.error)
+	}
+
+	const priceReason = normalizePriceReason(input.priceReason)
+	if (priceReason.isErr()) {
+		return err(priceReason.error)
+	}
+
+	const range = validateEffectiveRange(input.effectiveFrom, input.effectiveTo)
+	if (range.isErr()) {
+		return err(range.error)
+	}
+
+	return ok({
+		unitPrice: unitPrice.value,
+		priceReason: priceReason.value,
+		effectiveFrom: range.value.effectiveFrom,
+		effectiveTo: range.value.effectiveTo,
+	})
+}
+
+export function doEffectiveRangesOverlap(aFrom: Date, aTo: Date | null, bFrom: Date, bTo: Date | null): boolean {
+	return (aTo === null || aTo.getTime() > bFrom.getTime()) && (bTo === null || aFrom.getTime() < bTo.getTime())
+}
+
+export function planActiveOverlapAdjustments(
+	existingActive: readonly ServicePriceDbSnapshot[],
+	newFrom: Date,
+	newTo: Date | null,
+	autoCloseActiveOverlap: boolean,
+	now: Date,
+	excludeId?: number
+): Result<readonly ServicePriceOverlapAdjustment[], ConflictError> {
+	const overlapping = existingActive.filter(
+		(row) => row.status === "ACTIVE" && row.id !== excludeId && doEffectiveRangesOverlap(row.effectiveFrom, row.effectiveTo, newFrom, newTo)
+	)
+	if (overlapping.length === 0) {
+		return ok([])
+	}
+
+	if (!autoCloseActiveOverlap) {
+		return err(new ConflictError("An active service price overlaps this effective period.", null))
+	}
+
+	const newFromMs = newFrom.getTime()
+	if (overlapping.some((row) => row.effectiveFrom.getTime() >= newFromMs)) {
+		return err(new ConflictError("Cannot auto-close an active service price starting at or after the new effective_from.", null))
+	}
+
+	// Keep scheduled handovers ACTIVE until newFrom arrives; close already-started overlaps to ENDED.
+	const trimmedStatus: "ACTIVE" | "ENDED" = newFromMs <= now.getTime() ? "ENDED" : "ACTIVE"
+	return ok(
+		overlapping.map((row) => ({
+			id: row.id,
+			effectiveTo: newFrom,
+			status: trimmedStatus,
+		}))
+	)
+}
+
+export function planDraftServicePriceUpdate(existing: ServicePriceDbSnapshot, next: NormalizedUpdateServicePriceData): Result<ServicePriceDraftUpdatePlan, ConflictError> {
+	if (existing.status !== "DRAFT") {
+		return err(new ConflictError("Only DRAFT service prices can be edited.", null))
+	}
+
+	const changes: ServicePriceDraftColumnChanges = {}
+	if (next.unitPrice !== existing.unitPrice) {
+		changes.unitPrice = next.unitPrice
+	}
+	if (next.priceReason !== existing.priceReason) {
+		changes.priceReason = next.priceReason
+	}
+	if (next.effectiveFrom.getTime() !== existing.effectiveFrom.getTime()) {
+		changes.effectiveFrom = next.effectiveFrom
+	}
+	const existingToMs = existing.effectiveTo === null ? null : existing.effectiveTo.getTime()
+	const nextToMs = next.effectiveTo === null ? null : next.effectiveTo.getTime()
+	if (nextToMs !== existingToMs) {
+		changes.effectiveTo = next.effectiveTo
+	}
+
+	return ok({
+		hasChanges: Object.keys(changes).length > 0,
+		changes: changes,
+	})
+}
+
+export function planServicePriceStatusTransition(
+	existing: ServicePriceDbSnapshot,
+	targetStatus: ServicePriceTransitionTargetStatus,
+	autoCloseActiveOverlap: boolean,
+	overlappingActive: readonly ServicePriceDbSnapshot[],
+	now: Date
+): Result<ServicePriceStatusTransitionPlan, DomainValidationError | ConflictError> {
+	if (existing.status === targetStatus) {
+		return ok({ hasChanges: false })
+	}
+
+	if (existing.status === "ENDED" || existing.status === "CANCELLED") {
+		return err(new ConflictError("Terminal service prices cannot transition to another status.", null))
+	}
+
+	if (existing.status === "DRAFT") {
+		if (targetStatus === "CANCELLED") {
+			return ok({ hasChanges: true, status: "CANCELLED", overlapAdjustments: [] })
+		}
+		if (targetStatus === "ACTIVE") {
+			const adjustments = planActiveOverlapAdjustments(overlappingActive, existing.effectiveFrom, existing.effectiveTo, autoCloseActiveOverlap, now, existing.id)
+			if (adjustments.isErr()) {
+				return err(adjustments.error)
+			}
+			return ok({ hasChanges: true, status: "ACTIVE", overlapAdjustments: adjustments.value })
+		}
+		return err(new ConflictError("DRAFT service prices cannot transition directly to ENDED.", null))
+	}
+
+	// existing.status === "ACTIVE"
+	if (targetStatus === "CANCELLED") {
+		return ok({ hasChanges: true, status: "CANCELLED", overlapAdjustments: [] })
+	}
+	if (existing.effectiveFrom.getTime() > now.getTime()) {
+		return err(new DomainValidationError("Future-scheduled ACTIVE service prices cannot transition to ENDED; cancel instead."))
+	}
+
+	const shouldCloseEffectiveTo = existing.effectiveTo === null || existing.effectiveTo.getTime() > now.getTime()
+	return ok({
+		hasChanges: true,
+		status: "ENDED",
+		...(shouldCloseEffectiveTo ? { effectiveTo: now } : {}),
+		overlapAdjustments: [],
 	})
 }

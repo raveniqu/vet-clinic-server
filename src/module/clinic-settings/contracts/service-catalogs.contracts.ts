@@ -12,7 +12,7 @@ import {
 import { MAX_SERVICE_PRICE_REASON_LENGTH } from "src/module/clinic-settings/domain/service-price.domain"
 
 // Use t.Number + multipleOf: 1 because Elysia 1.4 coerces numeric strings (e.g. "1") for t.Integer even with normalize: false.
-const StrictPositiveIntSchema = t.Number({ minimum: 1, maximum: Number.MAX_SAFE_INTEGER, multipleOf: 1 })
+export const StrictPositiveIntSchema = t.Number({ minimum: 1, maximum: Number.MAX_SAFE_INTEGER, multipleOf: 1 })
 const StrictDurationSchema = t.Number({ minimum: MIN_SERVICE_DURATION_MINUTES, maximum: MAX_SERVICE_DURATION_MINUTES, multipleOf: 1 })
 const StrictBufferSchema = t.Number({ minimum: MIN_SERVICE_BUFFER_MINUTES, maximum: MAX_SERVICE_BUFFER_MINUTES, multipleOf: 1 })
 const StrictDisplayOrderSchema = t.Number({ minimum: 0, maximum: MAX_SERVICE_CATALOG_DISPLAY_ORDER, multipleOf: 1 })
