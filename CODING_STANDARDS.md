@@ -76,8 +76,8 @@ Feature-sliced OOP CQRS. Business logic never lives in routes: routes parse, del
 
 ### Identifiers & tokens
 
-- DB primary keys: `BIGSERIAL` (`int8`), assigned by Postgres. Never generate PKs in app code. `Entity.registerNew(...)` has no `id`; repo `INSERT ... RETURNING id` and the command returns it (RYOW).
-- `int8` arrives from postgres.js / kysely-codegen as `string`. Parse `BIGSERIAL` IDs to `number` in repositories with a `Number.isSafeInteger()` guard (fail with an unexpected error if unsafe), and keep IDs as `number` (`integer >= 1`) through domain, DTOs, and HTTP contracts (`t.Integer({ minimum: 1 })`) to match Apidog.
+- DB primary keys: `BIGINT GENERATED ALWAYS AS IDENTITY PRIMARY KEY` (`int8`), assigned by Postgres. Never generate PKs in app code. `Entity.registerNew(...)` has no `id`; repo `INSERT ... RETURNING id` and the command returns it (RYOW).
+- `int8` arrives from postgres.js / kysely-codegen as `string`. Parse `int8` IDs to `number` in repositories with a `Number.isSafeInteger()` guard (fail with an unexpected error if unsafe), and keep IDs as `number` (`integer >= 1`) through domain, DTOs, and HTTP contracts (use `t.Number({ minimum: 1, maximum: Number.MAX_SAFE_INTEGER, multipleOf: 1 })` in JSON bodies so Elysia 1.4 does not coerce `"1"` -> `1`) to match Apidog.
 - Sequential IDs are guessable and leak creation order/volume. Never rely on ID secrecy: enforce authorization on every owner/patient/medical-record lookup.
 - Secret tokens: 32 bytes from `crypto.getRandomValues(new Uint8Array(32))`, `base64url`. Never a sequence/UUIDv7/ULID for secrets. (Opaque `session_id` is a secret token.)
 - Public IDs hiding creation time (only if introduced): `crypto.randomUUID()` (v4) in a separate `UNIQUE` column, not the PK.

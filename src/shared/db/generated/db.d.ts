@@ -141,6 +141,48 @@ export interface RunningNumberSequences {
   sequence_date: Timestamp;
 }
 
+export interface ServiceCatalogs {
+  created_at: Generated<Timestamp>;
+  description: string | null;
+  display_order: number;
+  id: Generated<Int8>;
+  is_taxable: boolean;
+  post_buffer_minutes: number;
+  pre_buffer_minutes: number;
+  requires_appointment: boolean;
+  requires_veterinarian: boolean;
+  service_category_id: Int8;
+  service_duration_minutes: number;
+  service_name: string;
+  status: string;
+  updated_at: Generated<Timestamp>;
+}
+
+export interface ServiceCategories {
+  code: string | null;
+  created_at: Generated<Timestamp>;
+  description: string | null;
+  display_order: number;
+  id: Generated<Int8>;
+  is_active: boolean;
+  is_custom: boolean;
+  name: string;
+  parent_category_id: Int8 | null;
+  updated_at: Generated<Timestamp>;
+}
+
+export interface ServicePrices {
+  created_at: Generated<Timestamp>;
+  effective_from: Timestamp;
+  effective_to: Timestamp | null;
+  id: Generated<Int8>;
+  price_reason: string | null;
+  service_catalog_id: Int8;
+  status: string;
+  unit_price: Numeric;
+  updated_at: Generated<Timestamp>;
+}
+
 export interface DB {
   clinic_business_hours: ClinicBusinessHours;
   clinic_profile: ClinicProfile;
@@ -152,4 +194,7 @@ export interface DB {
   pet_weights: PetWeights;
   pets: Pets;
   running_number_sequences: RunningNumberSequences;
+  service_catalogs: ServiceCatalogs;
+  service_categories: ServiceCategories;
+  service_prices: ServicePrices;
 }
