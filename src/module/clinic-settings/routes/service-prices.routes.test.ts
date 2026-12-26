@@ -229,6 +229,10 @@ describe("service-prices routes", () => {
 
 				const { effective_to: _omit, ...missingEffectiveTo } = validCreateBody
 				expect((await app.handle(jsonRequest("POST", "/api/v1/clinic-settings/service-prices", missingEffectiveTo))).status).toBe(400)
+				const { effective_from: _omitFrom, ...missingEffectiveFrom } = validCreateBody
+				expect((await app.handle(jsonRequest("POST", "/api/v1/clinic-settings/service-prices", missingEffectiveFrom))).status).toBe(400)
+				const { status: _omitStatus, ...missingStatus } = validCreateBody
+				expect((await app.handle(jsonRequest("POST", "/api/v1/clinic-settings/service-prices", missingStatus))).status).toBe(400)
 			})
 
 			test("maps NotFoundError to 404, ConflictError to 409, and DomainValidationError to 422", async () => {
@@ -248,6 +252,32 @@ describe("service-prices routes", () => {
 					expect(res.status).toBe(expectedStatus)
 					expect(await res.json()).toEqual({ error_message: error.message })
 				}
+			})
+		})
+
+		describe("Exception cases", () => {
+			test("maps RequestAbortedError to 499 and UnexpectedError to PII-free 500", async () => {
+				const abortedApp = makeTestApp({
+					createService: {
+						async execute() {
+							return err(new RequestAbortedError("aborted", null))
+						},
+					},
+				})
+				const abortedRes = await abortedApp.handle(jsonRequest("POST", "/api/v1/clinic-settings/service-prices", validCreateBody))
+				expect(abortedRes.status).toBe(499)
+				expect(await abortedRes.json()).toEqual({ error_message: "Client disconnected" })
+
+				const failedApp = makeTestApp({
+					createService: {
+						async execute() {
+							return err(new UnexpectedError("secret pg detail", null))
+						},
+					},
+				})
+				const failedRes = await failedApp.handle(jsonRequest("POST", "/api/v1/clinic-settings/service-prices", validCreateBody))
+				expect(failedRes.status).toBe(500)
+				expect(await failedRes.json()).toEqual({ error_message: "Internal Server Error" })
 			})
 		})
 	})
@@ -288,6 +318,12 @@ describe("service-prices routes", () => {
 
 				const { price_reason: _omit, ...missingReason } = validUpdateBody
 				expect((await app.handle(jsonRequest("PUT", "/api/v1/clinic-settings/service-prices/101", missingReason))).status).toBe(400)
+				const { unit_price: _omitUnitPrice, ...missingUnitPrice } = validUpdateBody
+				expect((await app.handle(jsonRequest("PUT", "/api/v1/clinic-settings/service-prices/101", missingUnitPrice))).status).toBe(400)
+				const { effective_from: _omitEffectiveFrom, ...missingEffectiveFrom } = validUpdateBody
+				expect((await app.handle(jsonRequest("PUT", "/api/v1/clinic-settings/service-prices/101", missingEffectiveFrom))).status).toBe(400)
+				const { effective_to: _omitEffectiveTo, ...missingEffectiveTo } = validUpdateBody
+				expect((await app.handle(jsonRequest("PUT", "/api/v1/clinic-settings/service-prices/101", missingEffectiveTo))).status).toBe(400)
 			})
 
 			test("maps 404, 409, and 422 errors verbatim", async () => {
@@ -307,6 +343,32 @@ describe("service-prices routes", () => {
 					expect(res.status).toBe(expectedStatus)
 					expect(await res.json()).toEqual({ error_message: error.message })
 				}
+			})
+		})
+
+		describe("Exception cases", () => {
+			test("maps RequestAbortedError to 499 and UnexpectedError to PII-free 500", async () => {
+				const abortedApp = makeTestApp({
+					updateService: {
+						async execute() {
+							return err(new RequestAbortedError("aborted", null))
+						},
+					},
+				})
+				const abortedRes = await abortedApp.handle(jsonRequest("PUT", "/api/v1/clinic-settings/service-prices/101", validUpdateBody))
+				expect(abortedRes.status).toBe(499)
+				expect(await abortedRes.json()).toEqual({ error_message: "Client disconnected" })
+
+				const failedApp = makeTestApp({
+					updateService: {
+						async execute() {
+							return err(new UnexpectedError("secret pg detail", null))
+						},
+					},
+				})
+				const failedRes = await failedApp.handle(jsonRequest("PUT", "/api/v1/clinic-settings/service-prices/101", validUpdateBody))
+				expect(failedRes.status).toBe(500)
+				expect(await failedRes.json()).toEqual({ error_message: "Internal Server Error" })
 			})
 		})
 	})
@@ -331,9 +393,10 @@ describe("service-prices routes", () => {
 		})
 
 		describe("Unhappy cases", () => {
-			test("rejects bad path id, DRAFT target status, and unknown fields with 400", async () => {
+			test("rejects bad path id, missing status, DRAFT target status, and unknown fields with 400", async () => {
 				const app = makeTestApp({})
 				expect((await app.handle(jsonRequest("PATCH", "/api/v1/clinic-settings/service-prices/0", { status: "ACTIVE" }))).status).toBe(400)
+				expect((await app.handle(jsonRequest("PATCH", "/api/v1/clinic-settings/service-prices/101", {}))).status).toBe(400)
 				expect((await app.handle(jsonRequest("PATCH", "/api/v1/clinic-settings/service-prices/101", { status: "DRAFT" }))).status).toBe(400)
 				expect((await app.handle(jsonRequest("PATCH", "/api/v1/clinic-settings/service-prices/101", { status: "ACTIVE", extra: true }))).status).toBe(400)
 			})
@@ -355,6 +418,32 @@ describe("service-prices routes", () => {
 					expect(res.status).toBe(expectedStatus)
 					expect(await res.json()).toEqual({ error_message: error.message })
 				}
+			})
+		})
+
+		describe("Exception cases", () => {
+			test("maps RequestAbortedError to 499 and UnexpectedError to PII-free 500", async () => {
+				const abortedApp = makeTestApp({
+					transitionService: {
+						async execute() {
+							return err(new RequestAbortedError("aborted", null))
+						},
+					},
+				})
+				const abortedRes = await abortedApp.handle(jsonRequest("PATCH", "/api/v1/clinic-settings/service-prices/101", { status: "ENDED" }))
+				expect(abortedRes.status).toBe(499)
+				expect(await abortedRes.json()).toEqual({ error_message: "Client disconnected" })
+
+				const failedApp = makeTestApp({
+					transitionService: {
+						async execute() {
+							return err(new UnexpectedError("secret pg detail", null))
+						},
+					},
+				})
+				const failedRes = await failedApp.handle(jsonRequest("PATCH", "/api/v1/clinic-settings/service-prices/101", { status: "ENDED" }))
+				expect(failedRes.status).toBe(500)
+				expect(await failedRes.json()).toEqual({ error_message: "Internal Server Error" })
 			})
 		})
 	})

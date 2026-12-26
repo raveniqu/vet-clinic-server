@@ -106,6 +106,43 @@ export type ServicePriceRecord = {
 	readonly updatedAt: string
 }
 
+export class ServicePrice {
+	readonly id: number
+	readonly serviceCatalogId: number
+	readonly unitPrice: number
+	readonly priceReason: string | null
+	readonly effectiveFrom: Date
+	readonly effectiveTo: Date | null
+	readonly status: ServicePriceStatus
+
+	private constructor(snapshot: ServicePriceDbSnapshot) {
+		this.id = snapshot.id
+		this.serviceCatalogId = snapshot.serviceCatalogId
+		this.unitPrice = snapshot.unitPrice
+		this.priceReason = snapshot.priceReason
+		this.effectiveFrom = snapshot.effectiveFrom
+		this.effectiveTo = snapshot.effectiveTo
+		this.status = snapshot.status
+	}
+
+	static fromServicePriceDb(snapshot: ServicePriceDbSnapshot): ServicePrice {
+		return new ServicePrice(snapshot)
+	}
+
+	planDraftUpdate(next: NormalizedUpdateServicePriceData): Result<ServicePriceDraftUpdatePlan, ConflictError> {
+		return planDraftServicePriceUpdate(this, next)
+	}
+
+	planStatusTransition(
+		targetStatus: ServicePriceTransitionTargetStatus,
+		autoCloseActiveOverlap: boolean,
+		overlappingActive: readonly ServicePriceDbSnapshot[],
+		now: Date
+	): Result<ServicePriceStatusTransitionPlan, DomainValidationError | ConflictError> {
+		return planServicePriceStatusTransition(this, targetStatus, autoCloseActiveOverlap, overlappingActive, now)
+	}
+}
+
 export function isServicePriceStatus(value: string): value is ServicePriceStatus {
 	return (SERVICE_PRICE_STATUSES as readonly string[]).includes(value)
 }
@@ -222,6 +259,10 @@ export function validateInitialServicePrice(input: CreateInitialServicePriceInpu
 }
 
 export function validateCreateServicePrice(input: CreateServicePriceInput): Result<NormalizedCreateServicePriceData, DomainValidationError> {
+	if (!Number.isSafeInteger(input.serviceCatalogId) || input.serviceCatalogId < 1) {
+		return err(new DomainValidationError("Field 'service_catalog_id' must be a positive safe integer."))
+	}
+
 	const validated = validateInitialServicePrice(input)
 	if (validated.isErr()) {
 		return err(validated.error)
@@ -357,7 +398,8 @@ export function planServicePriceStatusTransition(
 	if (targetStatus === "CANCELLED") {
 		return ok({ hasChanges: true, status: "CANCELLED", overlapAdjustments: [] })
 	}
-	if (existing.effectiveFrom.getTime() > now.getTime()) {
+	// Reject exact-ms equality too: Postgres chk_service_prices_effective_range requires effective_to > effective_from.
+	if (existing.effectiveFrom.getTime() >= now.getTime()) {
 		return err(new DomainValidationError("Future-scheduled ACTIVE service prices cannot transition to ENDED; cancel instead."))
 	}
 

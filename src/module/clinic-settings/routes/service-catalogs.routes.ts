@@ -164,6 +164,20 @@ export function createServiceCatalogsRoutes(deps: ServiceCatalogsRoutesDeps) {
 
 export type ServiceCatalogsRoutes = ReturnType<typeof createServiceCatalogsRoutes>
 
+export function toServicePriceResponse(item: ServicePriceRecord): ServicePriceItemResponse {
+	return {
+		id: item.id,
+		service_catalog_id: item.serviceCatalogId,
+		unit_price: item.unitPrice,
+		price_reason: item.priceReason,
+		effective_from: item.effectiveFrom,
+		effective_to: item.effectiveTo,
+		status: item.status,
+		created_at: item.createdAt,
+		updated_at: item.updatedAt,
+	}
+}
+
 function toServiceCatalogResponse(item: ServiceCatalogRecord): ServiceCatalogItemResponse {
 	return {
 		id: item.id,
@@ -179,20 +193,6 @@ function toServiceCatalogResponse(item: ServiceCatalogRecord): ServiceCatalogIte
 		is_taxable: item.isTaxable,
 		status: item.status,
 		display_order: item.displayOrder,
-		created_at: item.createdAt,
-		updated_at: item.updatedAt,
-	}
-}
-
-export function toServicePriceResponse(item: ServicePriceRecord): ServicePriceItemResponse {
-	return {
-		id: item.id,
-		service_catalog_id: item.serviceCatalogId,
-		unit_price: item.unitPrice,
-		price_reason: item.priceReason,
-		effective_from: item.effectiveFrom,
-		effective_to: item.effectiveTo,
-		status: item.status,
 		created_at: item.createdAt,
 		updated_at: item.updatedAt,
 	}

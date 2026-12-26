@@ -4,7 +4,7 @@ import { sql } from "kysely"
 import postgres from "postgres"
 
 import type { Clock } from "src/core/clock"
-import { ConflictError, DomainValidationError, NotFoundError } from "src/core/errors"
+import { ConflictError, DomainValidationError, NotFoundError, RequestAbortedError } from "src/core/errors"
 import type { RequestContext } from "src/core/request-context"
 import { doEffectiveRangesOverlap } from "src/module/clinic-settings/domain/service-price.domain"
 import type { ServicePriceUnitOfWorkRepos } from "src/module/clinic-settings/domain/service-price.repo"
@@ -43,6 +43,7 @@ const realClock: Clock = { now: () => new Date() }
 
 describe("PgServicePrices repositories (integration)", () => {
 	let pg: TestPostgres
+	let uow: KyselyUnitOfWork<ServicePriceUnitOfWorkRepos>
 	let listService: ListServicePricesService
 	let createService: CreateServicePriceService
 	let updateService: UpdateServicePriceService
@@ -52,7 +53,7 @@ describe("PgServicePrices repositories (integration)", () => {
 
 	beforeAll(async () => {
 		pg = await startTestPostgres()
-		const uow = new KyselyUnitOfWork<ServicePriceUnitOfWorkRepos>(pg.db, (tx) => ({
+		uow = new KyselyUnitOfWork<ServicePriceUnitOfWorkRepos>(pg.db, (tx) => ({
 			serviceCatalogs: new PgServiceCatalogsRepository(tx),
 			servicePrices: new PgServicePricesRepository(tx),
 		}))
@@ -386,6 +387,182 @@ describe("PgServicePrices repositories (integration)", () => {
 				)
 				expect((await transitionService.execute(makeCtx(new AbortController().signal), { id: futurePrice.id, status: "CANCELLED" })).isOk()).toBe(true)
 			})
+
+			test("closes open-ended and future effective_to to now when ending started ACTIVE price", async () => {
+				const fixedNow = new Date("2025-06-01T12:00:00.000Z")
+				const fixedTransitionService = new TransitionServicePriceStatusService(uow, { now: () => fixedNow })
+
+				const openEnded = (
+					await createService.execute(makeCtx(new AbortController().signal), {
+						serviceCatalogId: catalogId,
+						unitPrice: 100,
+						effectiveFrom: "2025-01-01T00:00:00Z",
+						effectiveTo: null,
+						status: "ACTIVE",
+					})
+				)._unsafeUnwrap()
+
+				expect((await fixedTransitionService.execute(makeCtx(new AbortController().signal), { id: openEnded.id, status: "ENDED" })).isOk()).toBe(true)
+
+				const futureBounded = (
+					await createService.execute(makeCtx(new AbortController().signal), {
+						serviceCatalogId: secondCatalogId,
+						unitPrice: 200,
+						effectiveFrom: "2025-01-01T00:00:00Z",
+						effectiveTo: "2026-01-01T00:00:00Z",
+						status: "ACTIVE",
+					})
+				)._unsafeUnwrap()
+
+				expect((await fixedTransitionService.execute(makeCtx(new AbortController().signal), { id: futureBounded.id, status: "ENDED" })).isOk()).toBe(true)
+
+				const row1 = await pg.db.selectFrom("service_prices").select(["status", "effective_to"]).where("id", "=", String(openEnded.id)).executeTakeFirstOrThrow()
+				expect(row1.status).toBe("ENDED")
+				expect(row1.effective_to?.toISOString()).toBe(fixedNow.toISOString())
+
+				const row2 = await pg.db.selectFrom("service_prices").select(["status", "effective_to"]).where("id", "=", String(futureBounded.id)).executeTakeFirstOrThrow()
+				expect(row2.status).toBe("ENDED")
+				expect(row2.effective_to?.toISOString()).toBe(fixedNow.toISOString())
+			})
+
+			test("cancels DRAFT and started ACTIVE prices", async () => {
+				const draft = (
+					await createService.execute(makeCtx(new AbortController().signal), {
+						serviceCatalogId: catalogId,
+						unitPrice: 100,
+						effectiveFrom: "2025-01-01T00:00:00Z",
+						effectiveTo: null,
+						status: "DRAFT",
+					})
+				)._unsafeUnwrap()
+				expect((await transitionService.execute(makeCtx(new AbortController().signal), { id: draft.id, status: "CANCELLED" })).isOk()).toBe(true)
+
+				const startedActive = (
+					await createService.execute(makeCtx(new AbortController().signal), {
+						serviceCatalogId: catalogId,
+						unitPrice: 150,
+						effectiveFrom: "2025-01-01T00:00:00Z",
+						effectiveTo: null,
+						status: "ACTIVE",
+					})
+				)._unsafeUnwrap()
+				expect((await transitionService.execute(makeCtx(new AbortController().signal), { id: startedActive.id, status: "CANCELLED" })).isOk()).toBe(true)
+
+				const cancelled = (await listService.execute(makeCtx(new AbortController().signal), { serviceCatalogId: catalogId, status: "CANCELLED" }))._unsafeUnwrap()
+				expect(cancelled.map((p) => p.id).sort((a, b) => a - b)).toEqual([draft.id, startedActive.id].sort((a, b) => a - b))
+			})
+		})
+
+		describe("Unhappy cases", () => {
+			test("returns 422 when ACTIVE -> ENDED has effective_from === now without hitting DB CHECK constraint", async () => {
+				const exactInstant = new Date("2025-06-01T12:00:00.000Z")
+				const fixedTransitionService = new TransitionServicePriceStatusService(uow, { now: () => exactInstant })
+
+				const price = (
+					await createService.execute(makeCtx(new AbortController().signal), {
+						serviceCatalogId: catalogId,
+						unitPrice: 200,
+						effectiveFrom: exactInstant.toISOString(),
+						effectiveTo: null,
+						status: "ACTIVE",
+					})
+				)._unsafeUnwrap()
+
+				const res = await fixedTransitionService.execute(makeCtx(new AbortController().signal), { id: price.id, status: "ENDED" })
+				expect(res._unsafeUnwrapErr()).toBeInstanceOf(DomainValidationError)
+
+				const row = await pg.db.selectFrom("service_prices").select(["status", "effective_to"]).where("id", "=", String(price.id)).executeTakeFirstOrThrow()
+				expect(row.status).toBe("ACTIVE")
+				expect(row.effective_to).toBeNull()
+			})
+
+			test("returns 409 for terminal transitions, PUT on non-DRAFT, and PATCH with autoCloseActiveOverlap false", async () => {
+				const active = (
+					await createService.execute(makeCtx(new AbortController().signal), {
+						serviceCatalogId: catalogId,
+						unitPrice: 200,
+						effectiveFrom: "2024-01-01T00:00:00Z",
+						effectiveTo: null,
+						status: "ACTIVE",
+					})
+				)._unsafeUnwrap()
+
+				const putOnActive = await updateService.execute(makeCtx(new AbortController().signal), {
+					id: active.id,
+					unitPrice: 250,
+					priceReason: null,
+					effectiveFrom: "2024-01-01T00:00:00Z",
+					effectiveTo: null,
+				})
+				expect(putOnActive._unsafeUnwrapErr()).toBeInstanceOf(ConflictError)
+
+				const overlappingDraft = (
+					await createService.execute(makeCtx(new AbortController().signal), {
+						serviceCatalogId: catalogId,
+						unitPrice: 300,
+						effectiveFrom: "2025-01-01T00:00:00Z",
+						effectiveTo: null,
+						status: "DRAFT",
+					})
+				)._unsafeUnwrap()
+
+				const activateConflict = await transitionService.execute(makeCtx(new AbortController().signal), {
+					id: overlappingDraft.id,
+					status: "ACTIVE",
+					autoCloseActiveOverlap: false,
+				})
+				expect(activateConflict._unsafeUnwrapErr()).toBeInstanceOf(ConflictError)
+
+				expect((await transitionService.execute(makeCtx(new AbortController().signal), { id: active.id, status: "ENDED" })).isOk()).toBe(true)
+				expect((await transitionService.execute(makeCtx(new AbortController().signal), { id: active.id, status: "ACTIVE" }))._unsafeUnwrapErr()).toBeInstanceOf(
+					ConflictError
+				)
+				expect((await transitionService.execute(makeCtx(new AbortController().signal), { id: active.id, status: "CANCELLED" }))._unsafeUnwrapErr()).toBeInstanceOf(
+					ConflictError
+				)
+
+				expect((await transitionService.execute(makeCtx(new AbortController().signal), { id: overlappingDraft.id, status: "CANCELLED" })).isOk()).toBe(true)
+				expect((await transitionService.execute(makeCtx(new AbortController().signal), { id: overlappingDraft.id, status: "ACTIVE" }))._unsafeUnwrapErr()).toBeInstanceOf(
+					ConflictError
+				)
+				expect((await transitionService.execute(makeCtx(new AbortController().signal), { id: overlappingDraft.id, status: "ENDED" }))._unsafeUnwrapErr()).toBeInstanceOf(
+					ConflictError
+				)
+			})
+		})
+
+		describe("Exception cases", () => {
+			test("returns RequestAbortedError when AbortSignal is already aborted", async () => {
+				const controller = new AbortController()
+				controller.abort()
+
+				expect((await listService.execute(makeCtx(controller.signal), { serviceCatalogId: catalogId, status: null }))._unsafeUnwrapErr()).toBeInstanceOf(
+					RequestAbortedError
+				)
+				expect(
+					(
+						await createService.execute(makeCtx(controller.signal), {
+							serviceCatalogId: catalogId,
+							unitPrice: 100,
+							effectiveFrom: "2025-01-01T00:00:00Z",
+							effectiveTo: null,
+							status: "DRAFT",
+						})
+					)._unsafeUnwrapErr()
+				).toBeInstanceOf(RequestAbortedError)
+				expect(
+					(
+						await updateService.execute(makeCtx(controller.signal), {
+							id: 1,
+							unitPrice: 100,
+							priceReason: null,
+							effectiveFrom: "2025-01-01T00:00:00Z",
+							effectiveTo: null,
+						})
+					)._unsafeUnwrapErr()
+				).toBeInstanceOf(RequestAbortedError)
+				expect((await transitionService.execute(makeCtx(controller.signal), { id: 1, status: "CANCELLED" }))._unsafeUnwrapErr()).toBeInstanceOf(RequestAbortedError)
+			})
 		})
 	})
 
@@ -431,7 +608,7 @@ describe("PgServicePrices repositories (integration)", () => {
 					})
 				)._unsafeUnwrap()
 
-				await Promise.all([
+				const results = await Promise.all([
 					createService.execute(makeCtx(new AbortController().signal), {
 						serviceCatalogId: catalogId,
 						unitPrice: 200,
@@ -447,7 +624,12 @@ describe("PgServicePrices repositories (integration)", () => {
 					}),
 				])
 
+				for (const res of results) {
+					expect(res.isOk() || res.error instanceof ConflictError).toBe(true)
+				}
+
 				const active = (await listService.execute(makeCtx(new AbortController().signal), { serviceCatalogId: catalogId, status: "ACTIVE" }))._unsafeUnwrap()
+				expect(active.length).toBeGreaterThanOrEqual(1)
 				for (let i = 0; i < active.length; i++) {
 					for (let j = i + 1; j < active.length; j++) {
 						const a = active[i]

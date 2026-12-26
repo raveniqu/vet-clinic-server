@@ -4,7 +4,7 @@ import { type Result, err, ok } from "neverthrow"
 import { type ConflictError, type DomainValidationError, NotFoundError, RequestAbortedError, type UnexpectedError } from "src/core/errors"
 import type { RequestContext } from "src/core/request-context"
 import type { UnitOfWork } from "src/core/unit-of-work"
-import { type UpdateServicePriceInput, planDraftServicePriceUpdate, validateUpdateServicePrice } from "src/module/clinic-settings/domain/service-price.domain"
+import { ServicePrice, type UpdateServicePriceInput, validateUpdateServicePrice } from "src/module/clinic-settings/domain/service-price.domain"
 import type { ServicePriceUnitOfWorkRepos } from "src/module/clinic-settings/domain/service-price.repo"
 
 export type UpdateServicePriceRequest = {
@@ -45,7 +45,8 @@ export class UpdateServicePriceService implements UpdateServicePriceUseCase {
 				return err(new NotFoundError("Service price not found."))
 			}
 
-			const planResult = planDraftServicePriceUpdate(existingResult.value, validated.value)
+			const price = ServicePrice.fromServicePriceDb(existingResult.value)
+			const planResult = price.planDraftUpdate(validated.value)
 			if (planResult.isErr()) {
 				return err(planResult.error)
 			}

@@ -63,10 +63,10 @@ describe("CreateServiceCatalogService", () => {
 				const repos: ServiceCatalogUnitOfWorkRepos = {
 					serviceCategories: {
 						async findById() {
-							return ok(activeCategory)
+							throw new Error("unused")
 						},
 						async findByIdForUpdate() {
-							throw new Error("unused")
+							return ok(activeCategory)
 						},
 						async create() {
 							throw new Error("unused")
@@ -138,10 +138,10 @@ describe("CreateServiceCatalogService", () => {
 				const repos: ServiceCatalogUnitOfWorkRepos = {
 					serviceCategories: {
 						async findById() {
-							return ok(null)
+							throw new Error("unused")
 						},
 						async findByIdForUpdate() {
-							throw new Error("unused")
+							return ok(null)
 						},
 						async create() {
 							throw new Error("unused")
@@ -179,10 +179,10 @@ describe("CreateServiceCatalogService", () => {
 				const repos: ServiceCatalogUnitOfWorkRepos = {
 					serviceCategories: {
 						async findById() {
-							return ok(inactiveCustomCategory)
+							throw new Error("unused")
 						},
 						async findByIdForUpdate() {
-							throw new Error("unused")
+							return ok(inactiveCustomCategory)
 						},
 						async create() {
 							throw new Error("unused")
@@ -220,10 +220,10 @@ describe("CreateServiceCatalogService", () => {
 				const repos: ServiceCatalogUnitOfWorkRepos = {
 					serviceCategories: {
 						async findById() {
-							return ok(activeCategory)
+							throw new Error("unused")
 						},
 						async findByIdForUpdate() {
-							throw new Error("unused")
+							return ok(activeCategory)
 						},
 						async create() {
 							throw new Error("unused")
@@ -275,10 +275,10 @@ describe("CreateServiceCatalogService", () => {
 				const repos: ServiceCatalogUnitOfWorkRepos = {
 					serviceCategories: {
 						async findById() {
-							return ok(activeCategory)
+							throw new Error("unused")
 						},
 						async findByIdForUpdate() {
-							throw new Error("unused")
+							return ok(activeCategory)
 						},
 						async create() {
 							throw new Error("unused")

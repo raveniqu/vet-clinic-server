@@ -1,7 +1,7 @@
 import { type Result, err, ok } from "neverthrow"
 
 import { UnexpectedError } from "src/core/errors"
-import type { ServiceCategoryDbSnapshot, ServiceCategoryRecord } from "src/module/clinic-settings/domain/service-category.domain"
+import { MAX_SERVICE_CATEGORY_DISPLAY_ORDER, type ServiceCategoryDbSnapshot, type ServiceCategoryRecord } from "src/module/clinic-settings/domain/service-category.domain"
 import { parseSafePositiveInt8 } from "src/shared/db/pg-int8"
 
 export const SERVICE_CATEGORY_SNAPSHOT_COLUMNS = ["id", "code", "name", "description", "parent_category_id", "is_custom", "is_active", "display_order"] as const
@@ -39,7 +39,7 @@ export function toServiceCategorySnapshot(row: ServiceCategorySnapshotRow): Resu
 		parentCategoryId = parentIdResult.value
 	}
 
-	if (!Number.isInteger(row.display_order) || row.display_order < 0 || row.display_order > 32767) {
+	if (!Number.isInteger(row.display_order) || row.display_order < 0 || row.display_order > MAX_SERVICE_CATEGORY_DISPLAY_ORDER) {
 		return err(new UnexpectedError("Invalid value for service_categories.display_order", row.display_order))
 	}
 

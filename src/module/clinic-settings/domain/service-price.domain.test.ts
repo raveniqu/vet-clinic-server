@@ -4,6 +4,7 @@ import { ConflictError, DomainValidationError } from "src/core/errors"
 import {
 	MAX_SERVICE_PRICE_AMOUNT,
 	MAX_SERVICE_PRICE_REASON_LENGTH,
+	ServicePrice,
 	type ServicePriceDbSnapshot,
 	doEffectiveRangesOverlap,
 	normalizePriceReason,
@@ -188,6 +189,21 @@ describe("service-price domain", () => {
 		})
 
 		describe("Unhappy cases", () => {
+			test("rejects non-positive or non-safe-integer serviceCatalogId", () => {
+				for (const badId of [0, -1, 1.5, Number.NaN, Number.POSITIVE_INFINITY, Number.MAX_SAFE_INTEGER + 1]) {
+					const res = validateCreateServicePrice({
+						serviceCatalogId: badId,
+						unitPrice: 100,
+						effectiveFrom: "2026-06-01T00:00:00Z",
+						effectiveTo: null,
+						status: "ACTIVE",
+					})
+					expect(res.isErr()).toBe(true)
+					expect(res._unsafeUnwrapErr()).toBeInstanceOf(DomainValidationError)
+					expect(res._unsafeUnwrapErr().message).toBe("Field 'service_catalog_id' must be a positive safe integer.")
+				}
+			})
+
 			test("rejects invalid price, reason, range, or status", () => {
 				expect(
 					validateCreateServicePrice({
@@ -349,7 +365,7 @@ describe("service-price domain", () => {
 					effectiveFrom: "2026-06-01T00:00:00Z",
 					effectiveTo: null,
 				})._unsafeUnwrap()
-				const plan = planDraftServicePriceUpdate(draft, next)._unsafeUnwrap()
+				const plan = ServicePrice.fromServicePriceDb(draft).planDraftUpdate(next)._unsafeUnwrap()
 				expect(plan.hasChanges).toBe(true)
 				expect(plan.changes).toEqual({
 					unitPrice: 250,
@@ -455,7 +471,12 @@ describe("service-price domain", () => {
 		})
 
 		describe("Unhappy cases", () => {
-			test("rejects future ACTIVE -> ENDED with DomainValidationError (422)", () => {
+			test("rejects future and exact-ms now ACTIVE -> ENDED with DomainValidationError (422)", () => {
+				const exactNow = makeSnapshot({ status: "ACTIVE", effectiveFrom: new Date(now.getTime()) })
+				const exactRes = ServicePrice.fromServicePriceDb(exactNow).planStatusTransition("ENDED", true, [], now)
+				expect(exactRes._unsafeUnwrapErr()).toBeInstanceOf(DomainValidationError)
+				expect(exactRes._unsafeUnwrapErr().message).toBe("Future-scheduled ACTIVE service prices cannot transition to ENDED; cancel instead.")
+
 				const future = makeSnapshot({ status: "ACTIVE", effectiveFrom: new Date("2026-06-01T00:00:01.000Z") })
 				const res = planServicePriceStatusTransition(future, "ENDED", true, [], now)
 				expect(res._unsafeUnwrapErr()).toBeInstanceOf(DomainValidationError)

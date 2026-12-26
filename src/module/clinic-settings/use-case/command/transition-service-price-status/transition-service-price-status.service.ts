@@ -2,14 +2,14 @@ import { getLogger } from "@logtape/logtape"
 import { type Result, err, ok } from "neverthrow"
 
 import type { Clock } from "src/core/clock"
-import { type ConflictError, type DomainValidationError, NotFoundError, RequestAbortedError, type UnexpectedError } from "src/core/errors"
+import { type ConflictError, type DomainValidationError, NotFoundError, RequestAbortedError, UnexpectedError } from "src/core/errors"
 import type { RequestContext } from "src/core/request-context"
 import type { UnitOfWork } from "src/core/unit-of-work"
 import {
 	DEFAULT_AUTO_CLOSE_ACTIVE_OVERLAP,
+	ServicePrice,
 	type ServicePriceDbSnapshot,
 	type ServicePriceTransitionTargetStatus,
-	planServicePriceStatusTransition,
 } from "src/module/clinic-settings/domain/service-price.domain"
 import type { ServicePriceUnitOfWorkRepos } from "src/module/clinic-settings/domain/service-price.repo"
 
@@ -68,8 +68,11 @@ export class TransitionServicePriceStatusService implements TransitionServicePri
 			if (existingResult.value === null) {
 				return err(new NotFoundError("Service price not found."))
 			}
+			if (existingResult.value.serviceCatalogId !== catalogIdResult.value) {
+				return err(new UnexpectedError("Service price changed parent catalog during status transition.", null))
+			}
 
-			const existing = existingResult.value
+			const existing = ServicePrice.fromServicePriceDb(existingResult.value)
 			if (existing.status === req.status) {
 				return ok(false)
 			}
@@ -84,7 +87,7 @@ export class TransitionServicePriceStatusService implements TransitionServicePri
 				overlapping = overlappingResult.value
 			}
 
-			const planResult = planServicePriceStatusTransition(existing, req.status, autoCloseActiveOverlap, overlapping, now)
+			const planResult = existing.planStatusTransition(req.status, autoCloseActiveOverlap, overlapping, now)
 			if (planResult.isErr()) {
 				return err(planResult.error)
 			}

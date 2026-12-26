@@ -230,6 +230,15 @@ describe("TransitionServicePriceStatusService", () => {
 				)
 				expect(failed._unsafeUnwrapErr()).toBeInstanceOf(UnexpectedError)
 			})
+
+			test("returns UnexpectedError when locked price belongs to a different catalog than pre-lock lookup", async () => {
+				const mismatched = await new TransitionServicePriceStatusService(
+					makeUow(makeRepos({ catalogId: 10, existing: { ...sampleDraft, serviceCatalogId: 99 } })),
+					fixedClock
+				).execute(makeCtx(new AbortController().signal), { id: 5, status: "ACTIVE" })
+				expect(mismatched._unsafeUnwrapErr()).toBeInstanceOf(UnexpectedError)
+				expect(mismatched._unsafeUnwrapErr().message).toBe("Service price changed parent catalog during status transition.")
+			})
 		})
 	})
 })
