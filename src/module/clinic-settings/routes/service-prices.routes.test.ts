@@ -20,6 +20,7 @@ import type { GetClinicBusinessHoursUseCase } from "src/module/clinic-settings/u
 import type { GetClinicProfileUseCase } from "src/module/clinic-settings/use-case/query/get-clinic-profile/get-clinic-profile.service"
 import type { ListServicePricesRequest, ListServicePricesUseCase } from "src/module/clinic-settings/use-case/query/list-service-prices/list-service-prices.service"
 import type { AuthGuardDeps } from "src/shared/http/auth-plugin"
+import { unusedServiceCatalogsRoutes, unusedServiceCategoriesRoutes } from "./clinic-settings-routes.test-helper"
 
 const samplePrice: ServicePriceRecord = {
 	id: 101,
@@ -74,6 +75,8 @@ function makeTestApp(options: {
 				getClinicBusinessHoursService: unusedBusinessHoursGetService,
 				updateClinicBusinessHoursService: unusedBusinessHoursUpdateService,
 			}),
+			serviceCategoriesRoutes: unusedServiceCategoriesRoutes,
+			serviceCatalogsRoutes: unusedServiceCatalogsRoutes,
 			servicePricesRoutes: createServicePricesRoutes({
 				listServicePricesService: options.listService ?? {
 					async execute() {

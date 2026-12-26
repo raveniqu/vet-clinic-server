@@ -17,6 +17,7 @@ import type { GetClinicProfileUseCase } from "src/module/clinic-settings/use-cas
 import type { GetServiceCatalogUseCase } from "src/module/clinic-settings/use-case/query/get-service-catalog/get-service-catalog.service"
 import type { ListServiceCatalogsRequest, ListServiceCatalogsUseCase } from "src/module/clinic-settings/use-case/query/list-service-catalogs/list-service-catalogs.service"
 import type { AuthGuardDeps } from "src/shared/http/auth-plugin"
+import { unusedServiceCategoriesRoutes, unusedServicePricesRoutes } from "./clinic-settings-routes.test-helper"
 
 const sampleCatalog: ServiceCatalogRecord = {
 	id: 1,
@@ -121,12 +122,14 @@ function makeTestApp(options: {
 				getClinicBusinessHoursService: unusedBusinessHoursGetService,
 				updateClinicBusinessHoursService: unusedBusinessHoursUpdateService,
 			}),
+			serviceCategoriesRoutes: unusedServiceCategoriesRoutes,
 			serviceCatalogsRoutes: createServiceCatalogsRoutes({
 				listServiceCatalogsService: options.listService ?? defaultListService,
 				getServiceCatalogService: options.getService ?? defaultGetService,
 				createServiceCatalogService: options.createService ?? defaultCreateService,
 				updateServiceCatalogService: options.updateService ?? defaultUpdateService,
 			}),
+			servicePricesRoutes: unusedServicePricesRoutes,
 		}),
 	})
 }

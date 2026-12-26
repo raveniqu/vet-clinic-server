@@ -24,6 +24,7 @@ import type { GetClinicProfileUseCase } from "src/module/clinic-settings/use-cas
 import type { AuthGuardDeps } from "src/shared/http/auth-plugin"
 import type { ErrorResponseBody } from "src/shared/http/error-plugin"
 import { createClinicBusinessHoursRoutes } from "./clinic-business-hours.routes"
+import { unusedServiceCatalogsRoutes, unusedServiceCategoriesRoutes, unusedServicePricesRoutes } from "./clinic-settings-routes.test-helper"
 
 const sampleHours: GetClinicBusinessHoursResult = [1, 2, 3, 4, 5, 6, 7].map((day) => ({
 	id: day,
@@ -77,6 +78,9 @@ function makeTestApp(options: {
 				getClinicBusinessHoursService: options.getService ?? defaultGetService,
 				updateClinicBusinessHoursService: options.updateService ?? defaultUpdateService,
 			}),
+			serviceCategoriesRoutes: unusedServiceCategoriesRoutes,
+			serviceCatalogsRoutes: unusedServiceCatalogsRoutes,
+			servicePricesRoutes: unusedServicePricesRoutes,
 		}),
 	})
 }
