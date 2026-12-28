@@ -32,7 +32,7 @@ export class PgServiceCatalogsReadRepository implements ServiceCatalogsReadRepos
 			qb = qb.where("service_catalogs.status", "=", filter.status)
 		}
 
-		const query = qb.orderBy("service_catalogs.display_order", "asc").orderBy("service_catalogs.id", "asc").execute({ signal: ctx.signal })
+		const query = qb.orderBy("service_catalogs.id", "asc").execute({ signal: ctx.signal })
 
 		const result = await ResultAsync.fromPromise(query, (error) => mapReadError(error, ctx.signal))
 		if (result.isErr()) {

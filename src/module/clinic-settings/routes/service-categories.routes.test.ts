@@ -12,6 +12,10 @@ import type {
 	CreateServiceCategoryRequest,
 	CreateServiceCategoryUseCase,
 } from "src/module/clinic-settings/use-case/command/create-service-category/create-service-category.service"
+import type {
+	ReorderServiceCategoriesRequest,
+	ReorderServiceCategoriesUseCase,
+} from "src/module/clinic-settings/use-case/command/reorder-service-categories/reorder-service-categories.service"
 import type { UpdateClinicBusinessHoursUseCase } from "src/module/clinic-settings/use-case/command/update-clinic-business-hours/update-clinic-business-hours.service"
 import type { UpdateClinicProfileUseCase } from "src/module/clinic-settings/use-case/command/update-clinic-profile/update-clinic-profile.service"
 import type {
@@ -86,11 +90,17 @@ const defaultUpdateService: UpdateServiceCategoryUseCase = {
 		return ok(undefined)
 	},
 }
+const defaultReorderService: ReorderServiceCategoriesUseCase = {
+	async execute() {
+		return ok(undefined)
+	},
+}
 
 function makeTestApp(options: {
 	readonly listService?: ListServiceCategoriesUseCase
 	readonly createService?: CreateServiceCategoryUseCase
 	readonly updateService?: UpdateServiceCategoryUseCase
+	readonly reorderService?: ReorderServiceCategoriesUseCase
 	readonly authGuard?: AuthGuardDeps
 }) {
 	return createApp({
@@ -110,6 +120,7 @@ function makeTestApp(options: {
 				listServiceCategoriesService: options.listService ?? defaultListService,
 				createServiceCategoryService: options.createService ?? defaultCreateService,
 				updateServiceCategoryService: options.updateService ?? defaultUpdateService,
+				reorderServiceCategoriesService: options.reorderService ?? defaultReorderService,
 			}),
 			serviceCatalogsRoutes: unusedServiceCatalogsRoutes,
 			servicePricesRoutes: unusedServicePricesRoutes,
@@ -139,11 +150,21 @@ function makePutRequest(id: string, body: unknown, headers: Record<string, strin
 	})
 }
 
+function makePatchReorderRequest(body: unknown, headers: Record<string, string> = {}): Request {
+	return new Request("http://localhost/api/v1/clinic-settings/service-categories/reorder", {
+		method: "PATCH",
+		headers: {
+			"content-type": "application/json",
+			...headers,
+		},
+		body: JSON.stringify(body),
+	})
+}
+
 const validUpdateBody = {
 	name: "คลินิกโรคผิวหนัง",
 	description: "ตรวจผิวหนังและภูมิแพ้",
 	parent_category_id: 1,
-	display_order: 15,
 	is_active: true,
 }
 
@@ -291,7 +312,6 @@ describe("service-categories routes", () => {
 						name: "คลินิกโรคผิวหนัง",
 						description: "   ",
 						parent_category_id: 1,
-						display_order: 15,
 						is_active: true,
 					})
 				)
@@ -302,7 +322,6 @@ describe("service-categories routes", () => {
 						name: "คลินิกโรคผิวหนัง",
 						description: "   ",
 						parentCategoryId: 1,
-						displayOrder: 15,
 						isActive: true,
 					},
 				])
@@ -322,17 +341,15 @@ describe("service-categories routes", () => {
 		})
 
 		describe("Unhappy cases", () => {
-			test("returns 400 on extra unknown field, string-typed integers, missing parent_category_id, or out-of-range display_order", async () => {
+			test("returns 400 on extra unknown field, removed display_order, string-typed integers, or missing parent_category_id", async () => {
 				const app = makeTestApp({})
 
 				const badPayloads = [
 					{ name: "X", parent_category_id: 1, extra: "nope" },
 					{ name: "X", parent_category_id: "1" },
+					{ name: "X", parent_category_id: 1, display_order: 5 },
 					{ name: "X", parent_category_id: 1, display_order: "5" },
 					{ name: "X" },
-					{ name: "X", parent_category_id: 1, display_order: -1 },
-					{ name: "X", parent_category_id: 1, display_order: 32768 },
-					{ name: "X", parent_category_id: 1, display_order: 1.5 },
 				]
 
 				for (const payload of badPayloads) {
@@ -425,7 +442,6 @@ describe("service-categories routes", () => {
 						name: "คลินิกโรคผิวหนัง",
 						description: "ตรวจผิวหนังและภูมิแพ้",
 						parentCategoryId: 1,
-						displayOrder: 15,
 						isActive: true,
 					},
 				])
@@ -433,7 +449,7 @@ describe("service-categories routes", () => {
 		})
 
 		describe("Unhappy cases", () => {
-			test("returns 400 on invalid path id, missing required key, string-typed int, or unknown extra field", async () => {
+			test("returns 400 on invalid path id, missing required key, removed display_order, string-typed int, or unknown extra field", async () => {
 				const app = makeTestApp({})
 
 				for (const badId of ["0", "-1", "01", "abc", "1.5"]) {
@@ -442,7 +458,13 @@ describe("service-categories routes", () => {
 				}
 
 				const { description: _omitDesc, ...missingDesc } = validUpdateBody
-				const badBodies = [missingDesc, { ...validUpdateBody, parent_category_id: "1" }, { ...validUpdateBody, display_order: "15" }, { ...validUpdateBody, extra: true }]
+				const badBodies = [
+					missingDesc,
+					{ ...validUpdateBody, parent_category_id: "1" },
+					{ ...validUpdateBody, display_order: 15 },
+					{ ...validUpdateBody, display_order: "15" },
+					{ ...validUpdateBody, extra: true },
+				]
 
 				for (const body of badBodies) {
 					const res = await app.handle(makePutRequest("12", body))
@@ -504,6 +526,104 @@ describe("service-categories routes", () => {
 				})
 				const res500 = await appFail.handle(makePutRequest("12", validUpdateBody))
 				expect(res500.status).toBe(500)
+			})
+		})
+	})
+
+	describe("PATCH /api/v1/clinic-settings/service-categories/reorder", () => {
+		describe("Happy cases", () => {
+			test("returns 204 and forwards root and subcategory reorder payloads", async () => {
+				const received: ReorderServiceCategoriesRequest[] = []
+				const app = makeTestApp({
+					reorderService: {
+						async execute(_ctx, req) {
+							received.push(req)
+							return ok(undefined)
+						},
+					},
+				})
+
+				const rootRes = await app.handle(makePatchReorderRequest({ parent_category_id: null, sorted_ids: [2, 1] }))
+				expect(rootRes.status).toBe(204)
+				expect(await rootRes.text()).toBe("")
+
+				const subRes = await app.handle(makePatchReorderRequest({ parent_category_id: 1, sorted_ids: [21, 20] }))
+				expect(subRes.status).toBe(204)
+
+				expect(received).toEqual([
+					{ parentCategoryId: null, sortedIds: [2, 1] },
+					{ parentCategoryId: 1, sortedIds: [21, 20] },
+				])
+			})
+		})
+
+		describe("Unhappy cases", () => {
+			test("returns 400 on invalid body shapes, empty sorted_ids, string-typed integers, or extra fields", async () => {
+				const app = makeTestApp({})
+				const badPayloads = [
+					{ sorted_ids: [1, 2] },
+					{ parent_category_id: null, sorted_ids: [] },
+					{ parent_category_id: "1", sorted_ids: [2] },
+					{ parent_category_id: 1, sorted_ids: ["2"] },
+					{ parent_category_id: 0, sorted_ids: [1] },
+					{ parent_category_id: null, sorted_ids: [0] },
+					{ parent_category_id: null, sorted_ids: [1.5] },
+					{ parent_category_id: null, sorted_ids: Array.from({ length: 3277 }, (_, i) => i + 1) },
+					{ parent_category_id: null, sorted_ids: [1], extra: true },
+				]
+
+				for (const payload of badPayloads) {
+					const res = await app.handle(makePatchReorderRequest(payload))
+					expect(res.status).toBe(400)
+				}
+			})
+
+			test("maps 404 and 422 errors verbatim", async () => {
+				const app404 = makeTestApp({
+					reorderService: {
+						async execute() {
+							return err(new NotFoundError("Parent service category not found."))
+						},
+					},
+				})
+				const res404 = await app404.handle(makePatchReorderRequest({ parent_category_id: 999, sorted_ids: [1] }))
+				expect(res404.status).toBe(404)
+				expect(await res404.json()).toEqual({ error_message: "Parent service category not found." })
+
+				const app422 = makeTestApp({
+					reorderService: {
+						async execute() {
+							return err(new DomainValidationError("Field 'sorted_ids' must not contain duplicate IDs."))
+						},
+					},
+				})
+				const res422 = await app422.handle(makePatchReorderRequest({ parent_category_id: null, sorted_ids: [1, 1] }))
+				expect(res422.status).toBe(422)
+				expect(await res422.json()).toEqual({ error_message: "Field 'sorted_ids' must not contain duplicate IDs." })
+			})
+		})
+
+		describe("Exception cases", () => {
+			test("returns 499 on abort and 500 on unexpected error", async () => {
+				const appAbort = makeTestApp({
+					reorderService: {
+						async execute() {
+							return err(new RequestAbortedError("aborted", null))
+						},
+					},
+				})
+				expect((await appAbort.handle(makePatchReorderRequest({ parent_category_id: null, sorted_ids: [1] }))).status).toBe(499)
+
+				const appFail = makeTestApp({
+					reorderService: {
+						async execute() {
+							return err(new UnexpectedError("boom", null))
+						},
+					},
+				})
+				const res500 = await appFail.handle(makePatchReorderRequest({ parent_category_id: null, sorted_ids: [1] }))
+				expect(res500.status).toBe(500)
+				expect(await res500.json()).toEqual({ error_message: "Internal Server Error" })
 			})
 		})
 	})

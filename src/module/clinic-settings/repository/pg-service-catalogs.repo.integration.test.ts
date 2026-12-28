@@ -116,7 +116,7 @@ describe("PgServiceCatalogs repositories (integration)", () => {
 
 	describe("DDL constraints & foreign keys", () => {
 		describe("Unhappy cases", () => {
-			test("CHECK constraints on service_catalogs enforce duration, buffers, status, and display_order", async () => {
+			test("CHECK constraints on service_catalogs enforce duration, buffers, and status", async () => {
 				const base = {
 					service_name: "Constraint Check",
 					service_category_id: String(rootCategoryId),
@@ -128,7 +128,6 @@ describe("PgServiceCatalogs repositories (integration)", () => {
 					requires_veterinarian: false,
 					is_taxable: false,
 					status: "ACTIVE",
-					display_order: 0,
 				}
 
 				const cases: Array<{ values: typeof base; constraint: string }> = [
@@ -139,7 +138,6 @@ describe("PgServiceCatalogs repositories (integration)", () => {
 					{ values: { ...base, post_buffer_minutes: -1 }, constraint: "chk_service_catalogs_post_buffer" },
 					{ values: { ...base, post_buffer_minutes: 121 }, constraint: "chk_service_catalogs_post_buffer" },
 					{ values: { ...base, status: "INVALID" }, constraint: "chk_service_catalogs_status" },
-					{ values: { ...base, display_order: -1 }, constraint: "chk_service_catalogs_display_order" },
 				]
 
 				for (const item of cases) {
@@ -167,7 +165,6 @@ describe("PgServiceCatalogs repositories (integration)", () => {
 						requires_veterinarian: false,
 						is_taxable: false,
 						status: "ACTIVE",
-						display_order: 0,
 					})
 					.returning("id")
 					.executeTakeFirstOrThrow()
@@ -241,7 +238,6 @@ describe("PgServiceCatalogs repositories (integration)", () => {
 					requiresVeterinarian: true,
 					isTaxable: true,
 					status: "ACTIVE",
-					displayOrder: 10,
 					initialPrice: {
 						unitPrice: 450.5,
 						effectiveFrom: "2026-01-01T07:00:00+07:00",
@@ -370,13 +366,12 @@ describe("PgServiceCatalogs repositories (integration)", () => {
 			})
 
 			test("maps unknown 23505 constraint to UnexpectedError instead of ConflictError", async () => {
-				await sql`CREATE UNIQUE INDEX uq_tmp_service_catalogs_display_order ON service_catalogs (display_order)`.execute(pg.db)
+				await sql`CREATE UNIQUE INDEX uq_tmp_service_catalogs_duration ON service_catalogs (service_duration_minutes)`.execute(pg.db)
 				try {
 					const first = await createService.execute(makeCtx(new AbortController().signal), {
 						serviceName: "First",
 						serviceCategoryId: rootCategoryId,
-						serviceDurationMinutes: 15,
-						displayOrder: 77,
+						serviceDurationMinutes: 77,
 						initialPrice: { unitPrice: 100, effectiveFrom: "2026-01-01T00:00:00Z", effectiveTo: null, status: "ACTIVE" },
 					})
 					expect(first.isOk()).toBe(true)
@@ -384,14 +379,13 @@ describe("PgServiceCatalogs repositories (integration)", () => {
 					const second = await createService.execute(makeCtx(new AbortController().signal), {
 						serviceName: "Second",
 						serviceCategoryId: secondRootCategoryId,
-						serviceDurationMinutes: 15,
-						displayOrder: 77,
+						serviceDurationMinutes: 77,
 						initialPrice: { unitPrice: 100, effectiveFrom: "2026-01-01T00:00:00Z", effectiveTo: null, status: "ACTIVE" },
 					})
 					expect(second.isErr()).toBe(true)
 					expect(second._unsafeUnwrapErr()).toBeInstanceOf(UnexpectedError)
 				} finally {
-					await sql`DROP INDEX IF EXISTS uq_tmp_service_catalogs_display_order`.execute(pg.db)
+					await sql`DROP INDEX IF EXISTS uq_tmp_service_catalogs_duration`.execute(pg.db)
 				}
 			})
 
@@ -406,12 +400,11 @@ describe("PgServiceCatalogs repositories (integration)", () => {
 
 	describe("list, findById & update", () => {
 		describe("Happy cases", () => {
-			test("orders by display_order ASC, id ASC, filters by category_id and status, and maps category_code", async () => {
+			test("orders by id ASC (newly created services append at bottom), filters by category_id and status, and maps category_code", async () => {
 				const a = await createService.execute(makeCtx(new AbortController().signal), {
 					serviceName: "B Service",
 					serviceCategoryId: rootCategoryId,
 					serviceDurationMinutes: 30,
-					displayOrder: 20,
 					status: "ACTIVE",
 					initialPrice: { unitPrice: 100, effectiveFrom: "2026-01-01T00:00:00Z", effectiveTo: null, status: "ACTIVE" },
 				})
@@ -419,7 +412,6 @@ describe("PgServiceCatalogs repositories (integration)", () => {
 					serviceName: "A Service",
 					serviceCategoryId: activeCustomCategoryId,
 					serviceDurationMinutes: 30,
-					displayOrder: 10,
 					status: "DRAFT",
 					initialPrice: { unitPrice: 100, effectiveFrom: "2026-01-01T00:00:00Z", effectiveTo: null, status: "DRAFT" },
 				})
@@ -427,18 +419,17 @@ describe("PgServiceCatalogs repositories (integration)", () => {
 					serviceName: "C Service",
 					serviceCategoryId: rootCategoryId,
 					serviceDurationMinutes: 30,
-					displayOrder: 10,
 					status: "ACTIVE",
 					initialPrice: { unitPrice: 100, effectiveFrom: "2026-01-01T00:00:00Z", effectiveTo: null, status: "ACTIVE" },
 				})
 
 				const all = await listService.execute(makeCtx(new AbortController().signal), { categoryId: null, status: null })
-				expect(all._unsafeUnwrap().map((r) => r.id)).toEqual([b._unsafeUnwrap().id, c._unsafeUnwrap().id, a._unsafeUnwrap().id])
-				expect(all._unsafeUnwrap()[0]?.categoryCode).toBeNull()
-				expect(all._unsafeUnwrap()[1]?.categoryCode).toBe("CONSULTATION")
+				expect(all._unsafeUnwrap().map((r) => r.id)).toEqual([a._unsafeUnwrap().id, b._unsafeUnwrap().id, c._unsafeUnwrap().id])
+				expect(all._unsafeUnwrap()[0]?.categoryCode).toBe("CONSULTATION")
+				expect(all._unsafeUnwrap()[1]?.categoryCode).toBeNull()
 
 				const byCat = await listService.execute(makeCtx(new AbortController().signal), { categoryId: rootCategoryId, status: null })
-				expect(byCat._unsafeUnwrap().map((r) => r.id)).toEqual([c._unsafeUnwrap().id, a._unsafeUnwrap().id])
+				expect(byCat._unsafeUnwrap().map((r) => r.id)).toEqual([a._unsafeUnwrap().id, c._unsafeUnwrap().id])
 
 				const byStatus = await listService.execute(makeCtx(new AbortController().signal), { categoryId: null, status: "DRAFT" })
 				expect(byStatus._unsafeUnwrap().map((r) => r.id)).toEqual([b._unsafeUnwrap().id])
@@ -464,7 +455,6 @@ describe("PgServiceCatalogs repositories (integration)", () => {
 						requires_veterinarian: false,
 						is_taxable: true,
 						status: "ACTIVE",
-						display_order: 5,
 					})
 					.returning(["id", "updated_at"])
 					.executeTakeFirstOrThrow()
@@ -484,7 +474,6 @@ describe("PgServiceCatalogs repositories (integration)", () => {
 					requiresVeterinarian: false,
 					isTaxable: true,
 					status: "ACTIVE",
-					displayOrder: 5,
 				})
 				expect(noopRes.isOk()).toBe(true)
 				const afterNoop = await getService.execute(makeCtx(new AbortController().signal), { id: id })
@@ -503,7 +492,6 @@ describe("PgServiceCatalogs repositories (integration)", () => {
 					requiresVeterinarian: true,
 					isTaxable: false,
 					status: "DISCONTINUED",
-					displayOrder: 8,
 				})
 				expect(editRes.isOk()).toBe(true)
 				const afterEdit = await getService.execute(makeCtx(new AbortController().signal), { id: id })
@@ -522,7 +510,6 @@ describe("PgServiceCatalogs repositories (integration)", () => {
 					requiresVeterinarian: true,
 					isTaxable: false,
 					status: "ACTIVE",
-					displayOrder: 8,
 				})
 				expect(reactivateRes.isOk()).toBe(true)
 				expect((await getService.execute(makeCtx(new AbortController().signal), { id: id }))._unsafeUnwrap().serviceCategoryId).toBe(activeCustomCategoryId)
@@ -560,7 +547,6 @@ describe("PgServiceCatalogs repositories (integration)", () => {
 					requiresVeterinarian: false,
 					isTaxable: false,
 					status: "ACTIVE",
-					displayOrder: 0,
 				})
 				expect(moveInactive._unsafeUnwrapErr()).toBeInstanceOf(DomainValidationError)
 
@@ -576,7 +562,6 @@ describe("PgServiceCatalogs repositories (integration)", () => {
 					requiresVeterinarian: false,
 					isTaxable: false,
 					status: "ACTIVE",
-					displayOrder: 0,
 				})
 				expect(dupUpdate._unsafeUnwrapErr()).toBeInstanceOf(ConflictError)
 			})

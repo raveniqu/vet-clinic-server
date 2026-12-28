@@ -105,7 +105,6 @@ export function createServiceCatalogsRoutes(deps: ServiceCatalogsRoutesDeps) {
 					requiresVeterinarian: body.requires_veterinarian,
 					isTaxable: body.is_taxable,
 					status: body.status,
-					displayOrder: body.display_order,
 					initialPrice: {
 						unitPrice: body.initial_price.unit_price,
 						effectiveFrom: body.initial_price.effective_from,
@@ -147,7 +146,6 @@ export function createServiceCatalogsRoutes(deps: ServiceCatalogsRoutesDeps) {
 					requiresVeterinarian: body.requires_veterinarian,
 					isTaxable: body.is_taxable,
 					status: body.status,
-					displayOrder: body.display_order,
 				})
 
 				return result.match<ErrorResponseBody | undefined>(
@@ -192,7 +190,6 @@ function toServiceCatalogResponse(item: ServiceCatalogRecord): ServiceCatalogIte
 		requires_veterinarian: item.requiresVeterinarian,
 		is_taxable: item.isTaxable,
 		status: item.status,
-		display_order: item.displayOrder,
 		created_at: item.createdAt,
 		updated_at: item.updatedAt,
 	}

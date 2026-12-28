@@ -144,7 +144,6 @@ export interface RunningNumberSequences {
 export interface ServiceCatalogs {
   created_at: Generated<Timestamp>;
   description: string | null;
-  display_order: number;
   id: Generated<Int8>;
   is_taxable: boolean;
   post_buffer_minutes: number;

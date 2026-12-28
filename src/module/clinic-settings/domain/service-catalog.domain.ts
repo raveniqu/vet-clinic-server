@@ -13,12 +13,10 @@ export const MIN_SERVICE_DURATION_MINUTES = 1
 export const MAX_SERVICE_DURATION_MINUTES = 480
 export const MIN_SERVICE_BUFFER_MINUTES = 0
 export const MAX_SERVICE_BUFFER_MINUTES = 120
-export const MAX_SERVICE_CATALOG_DISPLAY_ORDER = 32767
 
 export const DEFAULT_SERVICE_BUFFER_MINUTES = 0
 export const DEFAULT_SERVICE_CATALOG_BOOLEAN_FLAG = false
 export const DEFAULT_SERVICE_CATALOG_STATUS: ServiceCatalogStatus = "ACTIVE"
-export const DEFAULT_SERVICE_CATALOG_DISPLAY_ORDER = 0
 
 export type CreateServiceCatalogInput = {
 	readonly serviceName: string
@@ -31,7 +29,6 @@ export type CreateServiceCatalogInput = {
 	readonly requiresVeterinarian?: boolean
 	readonly isTaxable?: boolean
 	readonly status?: ServiceCatalogStatus
-	readonly displayOrder?: number
 	readonly initialPrice: CreateInitialServicePriceInput
 }
 
@@ -46,7 +43,6 @@ export type NormalizedNewServiceCatalogData = {
 	readonly requiresVeterinarian: boolean
 	readonly isTaxable: boolean
 	readonly status: ServiceCatalogStatus
-	readonly displayOrder: number
 }
 
 export type UpdateServiceCatalogInput = {
@@ -60,7 +56,6 @@ export type UpdateServiceCatalogInput = {
 	readonly requiresVeterinarian: boolean
 	readonly isTaxable: boolean
 	readonly status: ServiceCatalogStatus
-	readonly displayOrder: number
 }
 
 export type NormalizedUpdateServiceCatalogData = UpdateServiceCatalogInput
@@ -77,7 +72,6 @@ export type ServiceCatalogDbSnapshot = {
 	readonly requiresVeterinarian: boolean
 	readonly isTaxable: boolean
 	readonly status: ServiceCatalogStatus
-	readonly displayOrder: number
 }
 
 export type ServiceCatalogCreatedRecord = ServiceCatalogDbSnapshot & {
@@ -104,7 +98,6 @@ export type ServiceCatalogColumnChanges = {
 	requiresVeterinarian?: boolean
 	isTaxable?: boolean
 	status?: ServiceCatalogStatus
-	displayOrder?: number
 }
 
 export type ServiceCatalogUpdatePlan = {
@@ -128,7 +121,6 @@ export class ServiceCatalog {
 	readonly requiresVeterinarian: boolean
 	readonly isTaxable: boolean
 	readonly status: ServiceCatalogStatus
-	readonly displayOrder: number
 
 	private constructor(snapshot: ServiceCatalogDbSnapshot) {
 		this.id = snapshot.id
@@ -142,7 +134,6 @@ export class ServiceCatalog {
 		this.requiresVeterinarian = snapshot.requiresVeterinarian
 		this.isTaxable = snapshot.isTaxable
 		this.status = snapshot.status
-		this.displayOrder = snapshot.displayOrder
 	}
 
 	static fromServiceCatalogDb(snapshot: ServiceCatalogDbSnapshot): ServiceCatalog {
@@ -163,7 +154,6 @@ export class ServiceCatalog {
 			requiresVeterinarian: input.requiresVeterinarian ?? DEFAULT_SERVICE_CATALOG_BOOLEAN_FLAG,
 			isTaxable: input.isTaxable ?? DEFAULT_SERVICE_CATALOG_BOOLEAN_FLAG,
 			status: input.status ?? DEFAULT_SERVICE_CATALOG_STATUS,
-			displayOrder: input.displayOrder ?? DEFAULT_SERVICE_CATALOG_DISPLAY_ORDER,
 		})
 		if (catalog.isErr()) {
 			return err(catalog.error)
@@ -224,9 +214,6 @@ export class ServiceCatalog {
 		if (next.status !== this.status) {
 			changes.status = next.status
 		}
-		if (next.displayOrder !== this.displayOrder) {
-			changes.displayOrder = next.displayOrder
-		}
 
 		return {
 			hasChanges: Object.keys(changes).length > 0,
@@ -270,11 +257,6 @@ function validateCatalogFields(input: UpdateServiceCatalogInput): Result<Normali
 		return err(new DomainValidationError("Field 'status' must be one of DRAFT, ACTIVE, SUSPENDED, DISCONTINUED."))
 	}
 
-	const displayOrder = validateIntRange(input.displayOrder, "display_order", 0, MAX_SERVICE_CATALOG_DISPLAY_ORDER)
-	if (displayOrder.isErr()) {
-		return err(displayOrder.error)
-	}
-
 	return ok({
 		serviceName: serviceName.value,
 		serviceCategoryId: serviceCategoryId.value,
@@ -286,7 +268,6 @@ function validateCatalogFields(input: UpdateServiceCatalogInput): Result<Normali
 		requiresVeterinarian: input.requiresVeterinarian,
 		isTaxable: input.isTaxable,
 		status: input.status,
-		displayOrder: displayOrder.value,
 	})
 }
 

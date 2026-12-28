@@ -32,7 +32,6 @@ const sampleCatalog: ServiceCatalogRecord = {
 	requiresVeterinarian: true,
 	isTaxable: true,
 	status: "ACTIVE",
-	displayOrder: 10,
 	createdAt: "2026-01-01T00:00:00.000Z",
 	updatedAt: "2026-01-01T00:00:00.000Z",
 }
@@ -145,7 +144,6 @@ const validCreateBody = {
 	requires_veterinarian: true,
 	is_taxable: true,
 	status: "ACTIVE",
-	display_order: 10,
 	initial_price: {
 		unit_price: 450.5,
 		effective_from: "2026-01-01T00:00:00Z",
@@ -166,7 +164,6 @@ const validUpdateBody = {
 	requires_veterinarian: true,
 	is_taxable: true,
 	status: "ACTIVE",
-	display_order: 10,
 }
 
 function makePostRequest(body: unknown): Request {
@@ -208,7 +205,6 @@ describe("service-catalogs routes", () => {
 							requires_veterinarian: true,
 							is_taxable: true,
 							status: "ACTIVE",
-							display_order: 10,
 							created_at: "2026-01-01T00:00:00.000Z",
 							updated_at: "2026-01-01T00:00:00.000Z",
 						},
@@ -225,7 +221,6 @@ describe("service-catalogs routes", () => {
 							requires_veterinarian: true,
 							is_taxable: true,
 							status: "ACTIVE",
-							display_order: 10,
 							created_at: "2026-01-01T00:00:00.000Z",
 							updated_at: "2026-01-01T00:00:00.000Z",
 						},
@@ -410,6 +405,7 @@ describe("service-catalogs routes", () => {
 					{ ...validCreateBody, service_duration_minutes: 481 },
 					{ ...validCreateBody, pre_buffer_minutes: "5" },
 					{ ...validCreateBody, post_buffer_minutes: 121 },
+					{ ...validCreateBody, display_order: 10 },
 					{ ...validCreateBody, display_order: 32768 },
 					{ ...validCreateBody, initial_price: { ...validCreateBody.initial_price, unit_price: "450.50" } },
 					{ ...validCreateBody, initial_price: { ...validCreateBody.initial_price, effective_from: "not-a-date" } },
@@ -517,7 +513,6 @@ describe("service-catalogs routes", () => {
 					requiresVeterinarian: true,
 					isTaxable: true,
 					status: "ACTIVE",
-					displayOrder: 10,
 				})
 			})
 		})
@@ -529,7 +524,13 @@ describe("service-catalogs routes", () => {
 
 				const { description: _omittedDesc, ...missingDesc } = validUpdateBody
 				const { is_taxable: _omittedTax, ...missingTax } = validUpdateBody
-				for (const bad of [missingDesc, missingTax, { ...validUpdateBody, initial_price: validCreateBody.initial_price }, { ...validUpdateBody, display_order: "10" }]) {
+				for (const bad of [
+					missingDesc,
+					missingTax,
+					{ ...validUpdateBody, initial_price: validCreateBody.initial_price },
+					{ ...validUpdateBody, display_order: 10 },
+					{ ...validUpdateBody, display_order: "10" },
+				]) {
 					expect((await app.handle(makePutRequest("1", bad))).status).toBe(400)
 				}
 			})

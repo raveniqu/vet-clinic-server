@@ -35,7 +35,7 @@ export class CreateServiceCategoryService implements CreateServiceCategoryUseCas
 		}
 
 		const txResult = await this.uow.run<ServiceCategoryRecord, DomainValidationError | NotFoundError | ConflictError | RequestAbortedError | UnexpectedError>(async (repos) => {
-			const parentResult = await repos.serviceCategories.findById(ctx, validated.value.parentCategoryId)
+			const parentResult = await repos.serviceCategories.findByIdForUpdate(ctx, validated.value.parentCategoryId)
 			if (parentResult.isErr()) {
 				return err(parentResult.error)
 			}
@@ -48,11 +48,24 @@ export class CreateServiceCategoryService implements CreateServiceCategoryUseCas
 				return err(parentValidation.error)
 			}
 
+			const maxOrderResult = await repos.serviceCategories.findMaxDisplayOrderByParent(ctx, validated.value.parentCategoryId)
+			if (maxOrderResult.isErr()) {
+				return err(maxOrderResult.error)
+			}
+
+			const nextDisplayOrder = ServiceCategory.computeNextSiblingDisplayOrder(maxOrderResult.value)
+			if (nextDisplayOrder.isErr()) {
+				return err(nextDisplayOrder.error)
+			}
+
 			if (ctx.signal.aborted) {
 				return err(new RequestAbortedError("Request aborted", ctx.signal.reason))
 			}
 
-			return repos.serviceCategories.create(ctx, validated.value)
+			return repos.serviceCategories.create(ctx, {
+				...validated.value,
+				displayOrder: nextDisplayOrder.value,
+			})
 		})
 
 		if (txResult.isErr()) {

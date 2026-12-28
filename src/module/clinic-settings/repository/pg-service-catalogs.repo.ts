@@ -65,7 +65,6 @@ export class PgServiceCatalogsRepository implements ServiceCatalogRepository {
 				requires_veterinarian: data.requiresVeterinarian,
 				is_taxable: data.isTaxable,
 				status: data.status,
-				display_order: data.displayOrder,
 			})
 			.returning(SERVICE_CATALOG_COLUMNS)
 			.executeTakeFirst({ signal: ctx.signal })
@@ -97,7 +96,6 @@ export class PgServiceCatalogsRepository implements ServiceCatalogRepository {
 			...(changes.requiresVeterinarian !== undefined ? { requires_veterinarian: changes.requiresVeterinarian } : {}),
 			...(changes.isTaxable !== undefined ? { is_taxable: changes.isTaxable } : {}),
 			...(changes.status !== undefined ? { status: changes.status } : {}),
-			...(changes.displayOrder !== undefined ? { display_order: changes.displayOrder } : {}),
 			updated_at: sql<Date>`NOW()`,
 		}
 

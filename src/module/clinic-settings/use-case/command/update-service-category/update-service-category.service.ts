@@ -37,25 +37,29 @@ export class UpdateServiceCategoryService implements UpdateServiceCategoryUseCas
 		}
 
 		const txResult = await this.uow.run<boolean, DomainValidationError | NotFoundError | ConflictError | RequestAbortedError | UnexpectedError>(async (repos) => {
-			const existingResult = await repos.serviceCategories.findByIdForUpdate(ctx, req.id)
-			if (existingResult.isErr()) {
-				return err(existingResult.error)
+			const lockIds = validated.value.parentCategoryId !== null && validated.value.parentCategoryId !== req.id ? [req.id, validated.value.parentCategoryId] : [req.id]
+			const lockedResult = await repos.serviceCategories.findByIdsForUpdate(ctx, lockIds)
+			if (lockedResult.isErr()) {
+				return err(lockedResult.error)
 			}
-			if (existingResult.value === null) {
+
+			const lockedById = new Map<number, ServiceCategoryDbSnapshot>()
+			for (const row of lockedResult.value) {
+				lockedById.set(row.id, row)
+			}
+
+			const existing = lockedById.get(req.id)
+			if (existing === undefined) {
 				return err(new NotFoundError("Service category not found."))
 			}
 
-			const category = ServiceCategory.fromServiceCategoryDb(existingResult.value)
+			const category = ServiceCategory.fromServiceCategoryDb(existing)
 			let parentSnapshot: ServiceCategoryDbSnapshot | null = null
 			if (category.isCustom && validated.value.parentCategoryId !== null && validated.value.parentCategoryId !== category.id) {
-				const parentResult = await repos.serviceCategories.findById(ctx, validated.value.parentCategoryId)
-				if (parentResult.isErr()) {
-					return err(parentResult.error)
-				}
-				if (parentResult.value === null) {
+				parentSnapshot = lockedById.get(validated.value.parentCategoryId) ?? null
+				if (parentSnapshot === null) {
 					return err(new NotFoundError("Parent service category not found."))
 				}
-				parentSnapshot = parentResult.value
 			}
 
 			const parentValidation = category.validateUpdateAgainstParent(validated.value, parentSnapshot)
@@ -63,7 +67,20 @@ export class UpdateServiceCategoryService implements UpdateServiceCategoryUseCas
 				return err(parentValidation.error)
 			}
 
-			const plan = category.planUpdate(validated.value)
+			let nextDisplayOrder: number | undefined
+			if (category.isCustom && validated.value.parentCategoryId !== null && validated.value.parentCategoryId !== category.parentCategoryId) {
+				const maxOrderResult = await repos.serviceCategories.findMaxDisplayOrderByParent(ctx, validated.value.parentCategoryId)
+				if (maxOrderResult.isErr()) {
+					return err(maxOrderResult.error)
+				}
+				const computed = ServiceCategory.computeNextSiblingDisplayOrder(maxOrderResult.value)
+				if (computed.isErr()) {
+					return err(computed.error)
+				}
+				nextDisplayOrder = computed.value
+			}
+
+			const plan = category.planUpdate(validated.value, nextDisplayOrder)
 			if (!plan.hasChanges) {
 				return ok(false)
 			}

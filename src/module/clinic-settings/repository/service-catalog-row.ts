@@ -3,7 +3,6 @@ import { type Result, err, ok } from "neverthrow"
 import { UnexpectedError } from "src/core/errors"
 import {
 	MAX_SERVICE_BUFFER_MINUTES,
-	MAX_SERVICE_CATALOG_DISPLAY_ORDER,
 	MAX_SERVICE_DURATION_MINUTES,
 	MIN_SERVICE_BUFFER_MINUTES,
 	MIN_SERVICE_DURATION_MINUTES,
@@ -26,7 +25,6 @@ export const SERVICE_CATALOG_SNAPSHOT_COLUMNS = [
 	"requires_veterinarian",
 	"is_taxable",
 	"status",
-	"display_order",
 ] as const
 
 export const SERVICE_CATALOG_COLUMNS = [...SERVICE_CATALOG_SNAPSHOT_COLUMNS, "created_at", "updated_at"] as const
@@ -43,7 +41,6 @@ export const SERVICE_CATALOG_WITH_CATEGORY_COLUMNS = [
 	"service_catalogs.requires_veterinarian",
 	"service_catalogs.is_taxable",
 	"service_catalogs.status",
-	"service_catalogs.display_order",
 	"service_catalogs.created_at",
 	"service_catalogs.updated_at",
 	"service_categories.code",
@@ -61,7 +58,6 @@ export type ServiceCatalogSnapshotRow = {
 	readonly requires_veterinarian: boolean
 	readonly is_taxable: boolean
 	readonly status: string
-	readonly display_order: number
 }
 
 export type ServiceCatalogRow = ServiceCatalogSnapshotRow & {
@@ -100,9 +96,6 @@ export function toServiceCatalogSnapshot(row: ServiceCatalogSnapshotRow): Result
 	if (!isServiceCatalogStatus(row.status)) {
 		return err(new UnexpectedError("Invalid value for service_catalogs.status", row.status))
 	}
-	if (!Number.isInteger(row.display_order) || row.display_order < 0 || row.display_order > MAX_SERVICE_CATALOG_DISPLAY_ORDER) {
-		return err(new UnexpectedError("Invalid value for service_catalogs.display_order", row.display_order))
-	}
 
 	return ok({
 		id: idResult.value,
@@ -116,7 +109,6 @@ export function toServiceCatalogSnapshot(row: ServiceCatalogSnapshotRow): Result
 		requiresVeterinarian: row.requires_veterinarian,
 		isTaxable: row.is_taxable,
 		status: row.status,
-		displayOrder: row.display_order,
 	})
 }
 

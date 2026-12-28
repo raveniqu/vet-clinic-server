@@ -1,6 +1,7 @@
 import { t } from "elysia"
 
 import {
+	MAX_REORDERABLE_SERVICE_CATEGORIES,
 	MAX_SERVICE_CATEGORY_DESCRIPTION_LENGTH,
 	MAX_SERVICE_CATEGORY_DISPLAY_ORDER,
 	MAX_SERVICE_CATEGORY_NAME_LENGTH,
@@ -8,7 +9,6 @@ import {
 
 // Use t.Number + multipleOf: 1 because Elysia 1.4 coerces numeric strings (e.g. "1") for t.Integer even with normalize: false.
 const StrictPositiveIntSchema = t.Number({ minimum: 1, maximum: Number.MAX_SAFE_INTEGER, multipleOf: 1 })
-const StrictDisplayOrderSchema = t.Number({ minimum: 0, maximum: MAX_SERVICE_CATEGORY_DISPLAY_ORDER, multipleOf: 1 })
 
 export const ServiceCategoryIdParamsSchema = t.Object({
 	id: t.String(),
@@ -26,7 +26,6 @@ export const CreateServiceCategoryBodySchema = t.Object(
 		name: t.String({ maxLength: MAX_SERVICE_CATEGORY_NAME_LENGTH }),
 		description: t.Optional(t.Nullable(t.String({ maxLength: MAX_SERVICE_CATEGORY_DESCRIPTION_LENGTH }))),
 		parent_category_id: StrictPositiveIntSchema,
-		display_order: t.Optional(StrictDisplayOrderSchema),
 		is_active: t.Optional(t.Boolean()),
 	},
 	{ additionalProperties: false }
@@ -37,8 +36,15 @@ export const UpdateServiceCategoryBodySchema = t.Object(
 		name: t.String({ maxLength: MAX_SERVICE_CATEGORY_NAME_LENGTH }),
 		description: t.Nullable(t.String({ maxLength: MAX_SERVICE_CATEGORY_DESCRIPTION_LENGTH })),
 		parent_category_id: t.Nullable(StrictPositiveIntSchema),
-		display_order: StrictDisplayOrderSchema,
 		is_active: t.Boolean(),
+	},
+	{ additionalProperties: false }
+)
+
+export const ReorderServiceCategoriesBodySchema = t.Object(
+	{
+		parent_category_id: t.Nullable(StrictPositiveIntSchema),
+		sorted_ids: t.Array(StrictPositiveIntSchema, { minItems: 1, maxItems: MAX_REORDERABLE_SERVICE_CATEGORIES }),
 	},
 	{ additionalProperties: false }
 )

@@ -25,7 +25,6 @@ const sampleCatalog: ServiceCatalogDbSnapshot = {
 	requiresVeterinarian: true,
 	isTaxable: false,
 	status: "ACTIVE",
-	displayOrder: 0,
 }
 
 function makeCtx(signal: AbortSignal): RequestContext {

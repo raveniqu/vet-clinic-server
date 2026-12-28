@@ -56,34 +56,48 @@ const otherCustomCategory: ServiceCategoryDbSnapshot = {
 	displayOrder: 16,
 }
 
+const ALL_FIXTURES = new Map<number, ServiceCategoryDbSnapshot>([
+	[1, rootCategory],
+	[2, otherRootCategory],
+	[20, customCategory],
+	[21, otherCustomCategory],
+])
+
 function makeFakeUow(repoOverrides?: Partial<ServiceCategoryRepository>) {
 	let uowCalls = 0
 	const repo: ServiceCategoryRepository = {
-		async findById(_ctx, id) {
-			if (id === 1) {
-				return ok(rootCategory)
-			}
-			if (id === 2) {
-				return ok(otherRootCategory)
-			}
-			if (id === 21) {
-				return ok(otherCustomCategory)
-			}
-			return ok(null)
+		async findById() {
+			throw new Error("unused")
 		},
-		async findByIdForUpdate(_ctx, id) {
-			if (id === 1) {
-				return ok(rootCategory)
+		async findByIds() {
+			throw new Error("unused")
+		},
+		async findByIdForUpdate() {
+			throw new Error("unused")
+		},
+		async findByIdsForUpdate(_ctx, ids) {
+			const rows: ServiceCategoryDbSnapshot[] = []
+			for (const id of [...new Set(ids)].sort((a, b) => a - b)) {
+				const row = ALL_FIXTURES.get(id)
+				if (row !== undefined) {
+					rows.push(row)
+				}
 			}
-			if (id === 20) {
-				return ok(customCategory)
-			}
-			return ok(null)
+			return ok(rows)
+		},
+		async findScopeForReorderForUpdate() {
+			throw new Error("unused")
+		},
+		async findMaxDisplayOrderByParent() {
+			return ok(20)
 		},
 		async create() {
 			throw new Error("unused")
 		},
 		async applyUpdate() {
+			return ok(undefined)
+		},
+		async applyDisplayOrders() {
 			return ok(undefined)
 		},
 		...repoOverrides,
@@ -105,9 +119,14 @@ function makeFakeUow(repoOverrides?: Partial<ServiceCategoryRepository>) {
 describe("UpdateServiceCategoryService", () => {
 	describe("execute", () => {
 		describe("Happy cases", () => {
-			test("skips applyUpdate on total no-op", async () => {
+			test("skips applyUpdate on total no-op and preserves displayOrder", async () => {
 				let applyCalled = false
+				let maxOrderCalled = false
 				const { uow } = makeFakeUow({
+					async findMaxDisplayOrderByParent() {
+						maxOrderCalled = true
+						return ok(20)
+					},
 					async applyUpdate() {
 						applyCalled = true
 						return ok(undefined)
@@ -120,21 +139,21 @@ describe("UpdateServiceCategoryService", () => {
 					name: "  ตรวจเฉพาะทาง  ",
 					description: "  เฉพาะทาง  ",
 					parentCategoryId: 1,
-					displayOrder: 15,
 					isActive: true,
 				})
 
 				expect(result.isOk()).toBe(true)
 				expect(applyCalled).toBe(false)
+				expect(maxOrderCalled).toBe(false)
 			})
 
-			test("updates allowed fields on standard root without looking up a parent", async () => {
+			test("updates allowed fields on standard root without looking up max sibling displayOrder", async () => {
 				const recorded: ServiceCategoryColumnChanges[] = []
-				let parentLookups = 0
+				const lockCalls: number[][] = []
 				const { uow } = makeFakeUow({
-					async findById() {
-						parentLookups++
-						return ok(null)
+					async findByIdsForUpdate(_ctx, ids) {
+						lockCalls.push([...ids])
+						return ok([rootCategory])
 					},
 					async applyUpdate(_ctx, _id, changes) {
 						recorded.push(changes)
@@ -148,18 +167,26 @@ describe("UpdateServiceCategoryService", () => {
 					name: "ตรวจทั่วไปใหม่",
 					description: "   ",
 					parentCategoryId: null,
-					displayOrder: 12,
 					isActive: true,
 				})
 
 				expect(result.isOk()).toBe(true)
-				expect(parentLookups).toBe(0)
-				expect(recorded).toEqual([{ name: "ตรวจทั่วไปใหม่", description: null, displayOrder: 12 }])
+				expect(lockCalls).toEqual([[1]])
+				expect(recorded).toEqual([{ name: "ตรวจทั่วไปใหม่", description: null }])
 			})
 
-			test("reparents custom subcategory to another standard root and toggles isActive off", async () => {
+			test("reparents custom subcategory to another standard root and auto-appends to bottom of new parent", async () => {
 				const recorded: ServiceCategoryColumnChanges[] = []
+				const lockCalls: number[][] = []
 				const { uow } = makeFakeUow({
+					async findByIdsForUpdate(_ctx, ids) {
+						lockCalls.push([...ids])
+						return ok([otherRootCategory, customCategory])
+					},
+					async findMaxDisplayOrderByParent(_ctx, parentId) {
+						expect(parentId).toBe(2)
+						return ok(40)
+					},
 					async applyUpdate(_ctx, _id, changes) {
 						recorded.push(changes)
 						return ok(undefined)
@@ -172,12 +199,12 @@ describe("UpdateServiceCategoryService", () => {
 					name: customCategory.name,
 					description: customCategory.description,
 					parentCategoryId: 2,
-					displayOrder: 30,
 					isActive: false,
 				})
 
 				expect(result.isOk()).toBe(true)
-				expect(recorded).toEqual([{ parentCategoryId: 2, displayOrder: 30, isActive: false }])
+				expect(lockCalls).toEqual([[20, 2]])
+				expect(recorded).toEqual([{ parentCategoryId: 2, isActive: false, displayOrder: 50 }])
 			})
 		})
 
@@ -190,113 +217,95 @@ describe("UpdateServiceCategoryService", () => {
 					name: "X",
 					description: null,
 					parentCategoryId: 1,
-					displayOrder: 0,
 					isActive: true,
 				})
 
-				expect(result.isErr()).toBe(true)
-				if (result.isErr()) {
-					expect(result.error).toBeInstanceOf(NotFoundError)
-					expect(result.error.message).toBe("Service category not found.")
-				}
+				expect(result._unsafeUnwrapErr()).toBeInstanceOf(NotFoundError)
+				expect(result._unsafeUnwrapErr().message).toBe("Service category not found.")
 			})
 
-			test("returns DomainValidationError when trying to deactivate or reparent a standard root", async () => {
+			test("returns NotFoundError when reparenting target parent does not exist", async () => {
 				const { uow } = makeFakeUow()
 				const service = new UpdateServiceCategoryService(uow)
-
-				const deactivateRes = await service.execute(makeCtx(new AbortController().signal), {
-					id: 1,
-					name: rootCategory.name,
-					description: rootCategory.description,
-					parentCategoryId: null,
-					displayOrder: rootCategory.displayOrder,
-					isActive: false,
-				})
-				expect(deactivateRes.isErr() && deactivateRes.error).toBeInstanceOf(DomainValidationError)
-
-				const reparentRes = await service.execute(makeCtx(new AbortController().signal), {
-					id: 1,
-					name: rootCategory.name,
-					description: rootCategory.description,
+				const result = await service.execute(makeCtx(new AbortController().signal), {
+					id: 20,
+					name: customCategory.name,
+					description: customCategory.description,
 					parentCategoryId: 999,
-					displayOrder: rootCategory.displayOrder,
 					isActive: true,
 				})
-				expect(reparentRes.isErr() && reparentRes.error).toBeInstanceOf(DomainValidationError)
-				if (reparentRes.isErr()) {
-					expect(reparentRes.error.message).toBe("Standard root category cannot have a parent category.")
-				}
+
+				expect(result._unsafeUnwrapErr()).toBeInstanceOf(NotFoundError)
+				expect(result._unsafeUnwrapErr().message).toBe("Parent service category not found.")
 			})
 
-			test("returns DomainValidationError on null or self parent for custom subcategory without parent lookup", async () => {
-				let parentLookups = 0
+			test("returns DomainValidationError on invalid root/custom invariants and cap overflow", async () => {
+				let maxOrderLookups = 0
 				const { uow } = makeFakeUow({
-					async findById() {
-						parentLookups++
-						return ok(null)
+					async findMaxDisplayOrderByParent() {
+						maxOrderLookups++
+						return ok(32767)
 					},
 				})
 				const service = new UpdateServiceCategoryService(uow)
 
-				const nullRes = await service.execute(makeCtx(new AbortController().signal), {
+				const deactivateRoot = await service.execute(makeCtx(new AbortController().signal), {
+					id: 1,
+					name: rootCategory.name,
+					description: rootCategory.description,
+					parentCategoryId: null,
+					isActive: false,
+				})
+				expect(deactivateRoot._unsafeUnwrapErr()).toBeInstanceOf(DomainValidationError)
+
+				const reparentRoot = await service.execute(makeCtx(new AbortController().signal), {
+					id: 1,
+					name: rootCategory.name,
+					description: rootCategory.description,
+					parentCategoryId: 2,
+					isActive: true,
+				})
+				expect(reparentRoot._unsafeUnwrapErr()).toBeInstanceOf(DomainValidationError)
+				expect(reparentRoot._unsafeUnwrapErr().message).toBe("Standard root category cannot have a parent category.")
+
+				const nullParentCustom = await service.execute(makeCtx(new AbortController().signal), {
 					id: 20,
 					name: customCategory.name,
 					description: customCategory.description,
 					parentCategoryId: null,
-					displayOrder: customCategory.displayOrder,
 					isActive: true,
 				})
-				expect(nullRes.isErr() && nullRes.error).toBeInstanceOf(DomainValidationError)
+				expect(nullParentCustom._unsafeUnwrapErr()).toBeInstanceOf(DomainValidationError)
 
-				const selfRes = await service.execute(makeCtx(new AbortController().signal), {
+				const selfParent = await service.execute(makeCtx(new AbortController().signal), {
 					id: 20,
 					name: customCategory.name,
 					description: customCategory.description,
 					parentCategoryId: 20,
-					displayOrder: customCategory.displayOrder,
 					isActive: true,
 				})
-				expect(selfRes.isErr() && selfRes.error).toBeInstanceOf(DomainValidationError)
-				expect(parentLookups).toBe(0)
-			})
+				expect(selfParent._unsafeUnwrapErr()).toBeInstanceOf(DomainValidationError)
 
-			test("returns NotFoundError when target parent does not exist", async () => {
-				const { uow } = makeFakeUow()
-				const service = new UpdateServiceCategoryService(uow)
-				const result = await service.execute(makeCtx(new AbortController().signal), {
-					id: 20,
-					name: customCategory.name,
-					description: customCategory.description,
-					parentCategoryId: 999,
-					displayOrder: customCategory.displayOrder,
-					isActive: true,
-				})
-
-				expect(result.isErr()).toBe(true)
-				if (result.isErr()) {
-					expect(result.error).toBeInstanceOf(NotFoundError)
-					expect(result.error.message).toBe("Parent service category not found.")
-				}
-			})
-
-			test("returns DomainValidationError when target parent is another custom subcategory", async () => {
-				const { uow } = makeFakeUow()
-				const service = new UpdateServiceCategoryService(uow)
-				const result = await service.execute(makeCtx(new AbortController().signal), {
+				const customParent = await service.execute(makeCtx(new AbortController().signal), {
 					id: 20,
 					name: customCategory.name,
 					description: customCategory.description,
 					parentCategoryId: 21,
-					displayOrder: customCategory.displayOrder,
 					isActive: true,
 				})
+				expect(customParent._unsafeUnwrapErr()).toBeInstanceOf(DomainValidationError)
+				expect(customParent._unsafeUnwrapErr().message).toBe("Parent category must be a standard root category.")
+				expect(maxOrderLookups).toBe(0)
 
-				expect(result.isErr()).toBe(true)
-				if (result.isErr()) {
-					expect(result.error).toBeInstanceOf(DomainValidationError)
-					expect(result.error.message).toBe("Parent category must be a standard root category.")
-				}
+				const capOverflow = await service.execute(makeCtx(new AbortController().signal), {
+					id: 20,
+					name: customCategory.name,
+					description: customCategory.description,
+					parentCategoryId: 2,
+					isActive: true,
+				})
+				expect(capOverflow._unsafeUnwrapErr()).toBeInstanceOf(DomainValidationError)
+				expect(maxOrderLookups).toBe(1)
 			})
 
 			test("propagates ConflictError on duplicate category name", async () => {
@@ -311,14 +320,10 @@ describe("UpdateServiceCategoryService", () => {
 					name: "ชื่อซ้ำ",
 					description: customCategory.description,
 					parentCategoryId: 1,
-					displayOrder: customCategory.displayOrder,
 					isActive: true,
 				})
 
-				expect(result.isErr()).toBe(true)
-				if (result.isErr()) {
-					expect(result.error).toBeInstanceOf(ConflictError)
-				}
+				expect(result._unsafeUnwrapErr()).toBeInstanceOf(ConflictError)
 			})
 		})
 
@@ -333,14 +338,10 @@ describe("UpdateServiceCategoryService", () => {
 					name: customCategory.name,
 					description: customCategory.description,
 					parentCategoryId: 1,
-					displayOrder: customCategory.displayOrder,
 					isActive: true,
 				})
 
-				expect(result.isErr()).toBe(true)
-				if (result.isErr()) {
-					expect(result.error).toBeInstanceOf(RequestAbortedError)
-				}
+				expect(result._unsafeUnwrapErr()).toBeInstanceOf(RequestAbortedError)
 				expect(getUowCalls()).toBe(0)
 			})
 
@@ -348,9 +349,9 @@ describe("UpdateServiceCategoryService", () => {
 				const controller = new AbortController()
 				let applyCalled = false
 				const { uow } = makeFakeUow({
-					async findByIdForUpdate() {
+					async findByIdsForUpdate() {
 						controller.abort("disconnected")
-						return ok(customCategory)
+						return ok([rootCategory, customCategory])
 					},
 					async applyUpdate() {
 						applyCalled = true
@@ -363,14 +364,10 @@ describe("UpdateServiceCategoryService", () => {
 					name: "ชื่อใหม่",
 					description: customCategory.description,
 					parentCategoryId: 1,
-					displayOrder: customCategory.displayOrder,
 					isActive: true,
 				})
 
-				expect(result.isErr()).toBe(true)
-				if (result.isErr()) {
-					expect(result.error).toBeInstanceOf(RequestAbortedError)
-				}
+				expect(result._unsafeUnwrapErr()).toBeInstanceOf(RequestAbortedError)
 				expect(applyCalled).toBe(false)
 			})
 
@@ -386,14 +383,10 @@ describe("UpdateServiceCategoryService", () => {
 					name: "ชื่อใหม่",
 					description: customCategory.description,
 					parentCategoryId: 1,
-					displayOrder: customCategory.displayOrder,
 					isActive: true,
 				})
 
-				expect(result.isErr()).toBe(true)
-				if (result.isErr()) {
-					expect(result.error).toBeInstanceOf(UnexpectedError)
-				}
+				expect(result._unsafeUnwrapErr()).toBeInstanceOf(UnexpectedError)
 			})
 		})
 	})

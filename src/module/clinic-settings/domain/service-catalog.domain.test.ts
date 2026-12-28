@@ -3,7 +3,6 @@ import { describe, expect, test } from "bun:test"
 import { DomainValidationError } from "src/core/errors"
 import {
 	MAX_SERVICE_CATALOG_DESCRIPTION_LENGTH,
-	MAX_SERVICE_CATALOG_DISPLAY_ORDER,
 	MAX_SERVICE_CATALOG_NAME_LENGTH,
 	SERVICE_CATALOG_STATUSES,
 	ServiceCatalog,
@@ -22,7 +21,6 @@ const baseSnapshot: ServiceCatalogDbSnapshot = {
 	requiresVeterinarian: true,
 	isTaxable: true,
 	status: "ACTIVE",
-	displayOrder: 10,
 }
 
 const validInitialPrice = {
@@ -57,7 +55,6 @@ describe("ServiceCatalog domain", () => {
 					requiresVeterinarian: false,
 					isTaxable: false,
 					status: "ACTIVE",
-					displayOrder: 0,
 				})
 				expect(initialPrice.unitPrice).toBe(300)
 				expect(initialPrice.status).toBe("ACTIVE")
@@ -74,7 +71,6 @@ describe("ServiceCatalog domain", () => {
 					requiresVeterinarian: true,
 					isTaxable: false,
 					status: "ACTIVE",
-					displayOrder: MAX_SERVICE_CATALOG_DISPLAY_ORDER,
 					initialPrice: {
 						unitPrice: 0,
 						effectiveFrom: "2026-01-01T00:00:00Z",
@@ -120,7 +116,7 @@ describe("ServiceCatalog domain", () => {
 				).toBe("Field 'description' must be at most 500 characters.")
 			})
 
-			test("rejects invalid duration, buffers, display_order, category id, status, and initial_price", () => {
+			test("rejects invalid duration, buffers, category id, status, and initial_price", () => {
 				expect(
 					ServiceCatalog.validateCreate({
 						serviceName: "Valid",
@@ -167,16 +163,6 @@ describe("ServiceCatalog domain", () => {
 						initialPrice: validInitialPrice,
 					})._unsafeUnwrapErr().message
 				).toBe("Field 'post_buffer_minutes' must be an integer between 0 and 120.")
-
-				expect(
-					ServiceCatalog.validateCreate({
-						serviceName: "Valid",
-						serviceCategoryId: 1,
-						serviceDurationMinutes: 30,
-						displayOrder: MAX_SERVICE_CATALOG_DISPLAY_ORDER + 1,
-						initialPrice: validInitialPrice,
-					})._unsafeUnwrapErr().message
-				).toBe("Field 'display_order' must be an integer between 0 and 32767.")
 
 				expect(
 					ServiceCatalog.validateCreate({
@@ -264,7 +250,6 @@ describe("ServiceCatalog domain", () => {
 					requiresVeterinarian: baseSnapshot.requiresVeterinarian,
 					isTaxable: baseSnapshot.isTaxable,
 					status: baseSnapshot.status,
-					displayOrder: baseSnapshot.displayOrder,
 				})
 				expect(plan.hasChanges).toBe(false)
 				expect(plan.changes).toEqual({})
@@ -284,7 +269,6 @@ describe("ServiceCatalog domain", () => {
 						requiresVeterinarian: baseSnapshot.requiresVeterinarian,
 						isTaxable: baseSnapshot.isTaxable,
 						status: target,
-						displayOrder: baseSnapshot.displayOrder,
 					})
 					if (target === "DISCONTINUED") {
 						expect(plan.hasChanges).toBe(false)
@@ -308,7 +292,6 @@ describe("ServiceCatalog domain", () => {
 					requiresVeterinarian: false,
 					isTaxable: false,
 					status: "SUSPENDED",
-					displayOrder: 20,
 				})
 				expect(plan.hasChanges).toBe(true)
 				expect(plan.changes).toEqual({
@@ -322,7 +305,6 @@ describe("ServiceCatalog domain", () => {
 					requiresVeterinarian: false,
 					isTaxable: false,
 					status: "SUSPENDED",
-					displayOrder: 20,
 				})
 			})
 		})

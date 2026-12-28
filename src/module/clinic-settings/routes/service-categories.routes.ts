@@ -6,12 +6,14 @@ import {
 	CreateServiceCategoryBodySchema,
 	ListServiceCategoriesQuerySchema,
 	type ListServiceCategoriesResponse,
+	ReorderServiceCategoriesBodySchema,
 	ServiceCategoryIdParamsSchema,
 	type ServiceCategoryItemResponse,
 	UpdateServiceCategoryBodySchema,
 } from "src/module/clinic-settings/contracts/service-categories.contracts"
 import type { ServiceCategoryRecord } from "src/module/clinic-settings/domain/service-category.domain"
 import type { CreateServiceCategoryUseCase } from "src/module/clinic-settings/use-case/command/create-service-category/create-service-category.service"
+import type { ReorderServiceCategoriesUseCase } from "src/module/clinic-settings/use-case/command/reorder-service-categories/reorder-service-categories.service"
 import type { UpdateServiceCategoryUseCase } from "src/module/clinic-settings/use-case/command/update-service-category/update-service-category.service"
 import type { ListServiceCategoriesUseCase } from "src/module/clinic-settings/use-case/query/list-service-categories/list-service-categories.service"
 import { newAuthPlugin } from "src/shared/http/auth-plugin"
@@ -22,16 +24,18 @@ export type ServiceCategoriesRoutesDeps = {
 	readonly listServiceCategoriesService: ListServiceCategoriesUseCase
 	readonly createServiceCategoryService: CreateServiceCategoryUseCase
 	readonly updateServiceCategoryService: UpdateServiceCategoryUseCase
+	readonly reorderServiceCategoriesService: ReorderServiceCategoriesUseCase
 }
 
 const logger = getLogger(["app", "clinic-settings"])
 
-type ServiceCategoryRouteAction = "list_service_categories" | "create_service_category" | "update_service_category"
+type ServiceCategoryRouteAction = "list_service_categories" | "create_service_category" | "update_service_category" | "reorder_service_categories"
 
 const ACTION_LOG_MESSAGES: Record<ServiceCategoryRouteAction, { readonly abort: string; readonly fail: string }> = {
 	list_service_categories: { abort: "Service categories listing aborted by client", fail: "Failed to list service categories: {reason}" },
 	create_service_category: { abort: "Service category creation aborted by client", fail: "Failed to create service category: {reason}" },
 	update_service_category: { abort: "Service category update aborted by client", fail: "Failed to update service category: {reason}" },
+	reorder_service_categories: { abort: "Service category reorder aborted by client", fail: "Failed to reorder service categories: {reason}" },
 }
 
 export function createServiceCategoriesRoutes(deps: ServiceCategoriesRoutesDeps) {
@@ -60,7 +64,6 @@ export function createServiceCategoriesRoutes(deps: ServiceCategoriesRoutesDeps)
 					name: body.name,
 					description: body.description,
 					parentCategoryId: body.parent_category_id,
-					displayOrder: body.display_order,
 					isActive: body.is_active,
 				})
 
@@ -74,6 +77,24 @@ export function createServiceCategoriesRoutes(deps: ServiceCategoriesRoutesDeps)
 				)
 			},
 			{ body: CreateServiceCategoryBodySchema }
+		)
+		.patch(
+			"/api/v1/clinic-settings/service-categories/reorder",
+			async ({ body, set, ctx }): Promise<ErrorResponseBody | undefined> => {
+				const result = await deps.reorderServiceCategoriesService.execute(ctx, {
+					parentCategoryId: body.parent_category_id,
+					sortedIds: body.sorted_ids,
+				})
+
+				return result.match<ErrorResponseBody | undefined>(
+					() => {
+						set.status = 204
+						return undefined
+					},
+					(error) => mapCommandError(error, "reorder_service_categories", set)
+				)
+			},
+			{ body: ReorderServiceCategoriesBodySchema }
 		)
 		.put(
 			"/api/v1/clinic-settings/service-categories/:id",
@@ -89,7 +110,6 @@ export function createServiceCategoriesRoutes(deps: ServiceCategoriesRoutesDeps)
 					name: body.name,
 					description: body.description,
 					parentCategoryId: body.parent_category_id,
-					displayOrder: body.display_order,
 					isActive: body.is_active,
 				})
 

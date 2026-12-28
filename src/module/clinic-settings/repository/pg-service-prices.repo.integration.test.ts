@@ -89,7 +89,6 @@ describe("PgServicePrices repositories (integration)", () => {
 				requires_veterinarian: true,
 				is_taxable: false,
 				status: "ACTIVE",
-				display_order: 10,
 			})
 			.returning("id")
 			.executeTakeFirstOrThrow()
@@ -108,7 +107,6 @@ describe("PgServicePrices repositories (integration)", () => {
 				requires_veterinarian: true,
 				is_taxable: false,
 				status: "ACTIVE",
-				display_order: 20,
 			})
 			.returning("id")
 			.executeTakeFirstOrThrow()

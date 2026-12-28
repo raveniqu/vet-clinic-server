@@ -42,7 +42,7 @@ const createdRecord: ServiceCategoryRecord = {
 	parentCategoryId: 1,
 	isCustom: true,
 	isActive: true,
-	displayOrder: 0,
+	displayOrder: 10,
 	createdAt: "2026-01-01T00:00:00.000Z",
 	updatedAt: "2026-01-01T00:00:00.000Z",
 }
@@ -51,15 +51,30 @@ function makeFakeUow(repoOverrides?: Partial<ServiceCategoryRepository>) {
 	let uowCalls = 0
 	const repo: ServiceCategoryRepository = {
 		async findById() {
-			return ok(rootParent)
+			throw new Error("unused")
+		},
+		async findByIds() {
+			throw new Error("unused")
 		},
 		async findByIdForUpdate() {
+			return ok(rootParent)
+		},
+		async findByIdsForUpdate() {
+			throw new Error("unused")
+		},
+		async findScopeForReorderForUpdate() {
+			throw new Error("unused")
+		},
+		async findMaxDisplayOrderByParent() {
 			return ok(null)
 		},
 		async create() {
 			return ok(createdRecord)
 		},
 		async applyUpdate() {
+			return ok(undefined)
+		},
+		async applyDisplayOrders() {
 			return ok(undefined)
 		},
 		...repoOverrides,
@@ -81,12 +96,15 @@ function makeFakeUow(repoOverrides?: Partial<ServiceCategoryRepository>) {
 describe("CreateServiceCategoryService", () => {
 	describe("execute", () => {
 		describe("Happy cases", () => {
-			test("normalizes input, verifies standard root parent, and creates custom subcategory", async () => {
+			test("normalizes input, locks parent, auto-appends displayOrder, and creates custom subcategory", async () => {
 				const receivedData: NormalizedNewServiceCategoryData[] = []
 				const { uow } = makeFakeUow({
+					async findMaxDisplayOrderByParent() {
+						return ok(20)
+					},
 					async create(_ctx, data) {
 						receivedData.push(data)
-						return ok(createdRecord)
+						return ok({ ...createdRecord, displayOrder: data.displayOrder })
 					},
 				})
 
@@ -99,7 +117,7 @@ describe("CreateServiceCategoryService", () => {
 
 				expect(result.isOk()).toBe(true)
 				if (result.isOk()) {
-					expect(result.value).toEqual(createdRecord)
+					expect(result.value.displayOrder).toBe(30)
 				}
 				expect(receivedData).toEqual([
 					{
@@ -108,9 +126,28 @@ describe("CreateServiceCategoryService", () => {
 						parentCategoryId: 1,
 						isCustom: true,
 						isActive: true,
-						displayOrder: 0,
+						displayOrder: 30,
 					},
 				])
+			})
+
+			test("starts displayOrder at 10 when parent has no existing subcategories", async () => {
+				const receivedData: NormalizedNewServiceCategoryData[] = []
+				const { uow } = makeFakeUow({
+					async create(_ctx, data) {
+						receivedData.push(data)
+						return ok(createdRecord)
+					},
+				})
+
+				const service = new CreateServiceCategoryService(uow)
+				const result = await service.execute(makeCtx(new AbortController().signal), {
+					name: "คลินิกโรคผิวหนัง",
+					parentCategoryId: 1,
+				})
+
+				expect(result.isOk()).toBe(true)
+				expect(receivedData[0]?.displayOrder).toBe(10)
 			})
 		})
 
@@ -133,7 +170,7 @@ describe("CreateServiceCategoryService", () => {
 			test("returns NotFoundError when parent category does not exist", async () => {
 				let createCalled = false
 				const { uow } = makeFakeUow({
-					async findById() {
+					async findByIdForUpdate() {
 						return ok(null)
 					},
 					async create() {
@@ -159,7 +196,7 @@ describe("CreateServiceCategoryService", () => {
 			test("returns DomainValidationError when parent is a custom subcategory", async () => {
 				let createCalled = false
 				const { uow } = makeFakeUow({
-					async findById() {
+					async findByIdForUpdate() {
 						return ok(customParent)
 					},
 					async create() {
@@ -179,6 +216,28 @@ describe("CreateServiceCategoryService", () => {
 					expect(result.error).toBeInstanceOf(DomainValidationError)
 					expect(result.error.message).toBe("Parent category must be a standard root category.")
 				}
+				expect(createCalled).toBe(false)
+			})
+
+			test("returns DomainValidationError when sibling display_order reaches SMALLINT max", async () => {
+				let createCalled = false
+				const { uow } = makeFakeUow({
+					async findMaxDisplayOrderByParent() {
+						return ok(32767)
+					},
+					async create() {
+						createCalled = true
+						return ok(createdRecord)
+					},
+				})
+
+				const service = new CreateServiceCategoryService(uow)
+				const result = await service.execute(makeCtx(new AbortController().signal), {
+					name: "คลินิกโรคผิวหนัง",
+					parentCategoryId: 1,
+				})
+
+				expect(result._unsafeUnwrapErr()).toBeInstanceOf(DomainValidationError)
 				expect(createCalled).toBe(false)
 			})
 
@@ -226,7 +285,7 @@ describe("CreateServiceCategoryService", () => {
 				const controller = new AbortController()
 				let createCalled = false
 				const { uow } = makeFakeUow({
-					async findById() {
+					async findByIdForUpdate() {
 						controller.abort("disconnected")
 						return ok(rootParent)
 					},

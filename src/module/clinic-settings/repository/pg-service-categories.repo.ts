@@ -7,11 +7,18 @@ import type {
 	NormalizedNewServiceCategoryData,
 	ServiceCategoryColumnChanges,
 	ServiceCategoryDbSnapshot,
+	ServiceCategoryDisplayOrderUpdate,
 	ServiceCategoryRecord,
 } from "src/module/clinic-settings/domain/service-category.domain"
-import type { ServiceCategoryRepository } from "src/module/clinic-settings/domain/service-category.repo"
+import type { ServiceCategoryReorderScope, ServiceCategoryRepository } from "src/module/clinic-settings/domain/service-category.repo"
 import type { DB } from "src/shared/db/generated/db"
-import { SERVICE_CATEGORY_COLUMNS, SERVICE_CATEGORY_SNAPSHOT_COLUMNS, toServiceCategoryRecord, toServiceCategorySnapshot } from "./service-category-row"
+import {
+	SERVICE_CATEGORY_COLUMNS,
+	SERVICE_CATEGORY_SNAPSHOT_COLUMNS,
+	type ServiceCategorySnapshotRow,
+	toServiceCategoryRecord,
+	toServiceCategorySnapshot,
+} from "./service-category-row"
 
 const SERVICE_CATEGORY_CONFLICT_MESSAGES: Record<string, string> = {
 	uq_service_categories_name_lower: "A service category with this name already exists.",
@@ -31,7 +38,7 @@ export class PgServiceCategoriesRepository implements ServiceCategoryRepository 
 
 		const query = this.tx.selectFrom("service_categories").select(SERVICE_CATEGORY_SNAPSHOT_COLUMNS).where("id", "=", String(id)).executeTakeFirst({ signal: ctx.signal })
 
-		const result = await ResultAsync.fromPromise(query, (error) => mapUnexpectedReadError(error, ctx.signal))
+		const result = await ResultAsync.fromPromise(query, (error) => mapUnexpectedError(error, ctx.signal))
 		if (result.isErr()) {
 			return err(result.error)
 		}
@@ -40,6 +47,25 @@ export class PgServiceCategoriesRepository implements ServiceCategoryRepository 
 		}
 
 		return toServiceCategorySnapshot(result.value)
+	}
+
+	async findByIds(ctx: RequestContext, ids: readonly number[]): Promise<Result<readonly ServiceCategoryDbSnapshot[], RequestAbortedError | UnexpectedError>> {
+		if (ctx.signal.aborted) {
+			return err(new RequestAbortedError("Request aborted", ctx.signal.reason))
+		}
+		if (ids.length === 0) {
+			return ok([])
+		}
+
+		const idStrings = Array.from(new Set(ids)).map(String)
+		const query = this.tx.selectFrom("service_categories").select(SERVICE_CATEGORY_SNAPSHOT_COLUMNS).where("id", "in", idStrings).execute({ signal: ctx.signal })
+
+		const result = await ResultAsync.fromPromise(query, (error) => mapUnexpectedError(error, ctx.signal))
+		if (result.isErr()) {
+			return err(result.error)
+		}
+
+		return mapSnapshots(result.value)
 	}
 
 	async findByIdForUpdate(ctx: RequestContext, id: number): Promise<Result<ServiceCategoryDbSnapshot | null, RequestAbortedError | UnexpectedError>> {
@@ -54,7 +80,7 @@ export class PgServiceCategoriesRepository implements ServiceCategoryRepository 
 			.forUpdate()
 			.executeTakeFirst({ signal: ctx.signal })
 
-		const result = await ResultAsync.fromPromise(query, (error) => mapUnexpectedReadError(error, ctx.signal))
+		const result = await ResultAsync.fromPromise(query, (error) => mapUnexpectedError(error, ctx.signal))
 		if (result.isErr()) {
 			return err(result.error)
 		}
@@ -63,6 +89,94 @@ export class PgServiceCategoriesRepository implements ServiceCategoryRepository 
 		}
 
 		return toServiceCategorySnapshot(result.value)
+	}
+
+	async findByIdsForUpdate(ctx: RequestContext, ids: readonly number[]): Promise<Result<readonly ServiceCategoryDbSnapshot[], RequestAbortedError | UnexpectedError>> {
+		if (ctx.signal.aborted) {
+			return err(new RequestAbortedError("Request aborted", ctx.signal.reason))
+		}
+		if (ids.length === 0) {
+			return ok([])
+		}
+
+		const idStrings = Array.from(new Set(ids)).map(String)
+		const query = this.tx
+			.selectFrom("service_categories")
+			.select(SERVICE_CATEGORY_SNAPSHOT_COLUMNS)
+			.where("id", "in", idStrings)
+			.orderBy("id", "asc")
+			.forUpdate()
+			.execute({ signal: ctx.signal })
+
+		const result = await ResultAsync.fromPromise(query, (error) => mapUnexpectedError(error, ctx.signal))
+		if (result.isErr()) {
+			return err(result.error)
+		}
+
+		return mapSnapshots(result.value)
+	}
+
+	async findScopeForReorderForUpdate(ctx: RequestContext, parentCategoryId: number | null): Promise<Result<ServiceCategoryReorderScope, RequestAbortedError | UnexpectedError>> {
+		if (ctx.signal.aborted) {
+			return err(new RequestAbortedError("Request aborted", ctx.signal.reason))
+		}
+
+		const baseQuery = this.tx.selectFrom("service_categories").select(SERVICE_CATEGORY_SNAPSHOT_COLUMNS)
+		const scopedQuery =
+			parentCategoryId === null
+				? baseQuery.where("parent_category_id", "is", null)
+				: baseQuery.where((eb) => eb.or([eb("id", "=", String(parentCategoryId)), eb("parent_category_id", "=", String(parentCategoryId))]))
+		const query = scopedQuery.orderBy("id", "asc").forUpdate().execute({ signal: ctx.signal })
+
+		const result = await ResultAsync.fromPromise(query, (error) => mapUnexpectedError(error, ctx.signal))
+		if (result.isErr()) {
+			return err(result.error)
+		}
+
+		const snapshotsResult = mapSnapshots(result.value)
+		if (snapshotsResult.isErr()) {
+			return err(snapshotsResult.error)
+		}
+
+		if (parentCategoryId === null) {
+			return ok({ parent: null, siblings: snapshotsResult.value })
+		}
+
+		let parent: ServiceCategoryDbSnapshot | null = null
+		const siblings: ServiceCategoryDbSnapshot[] = []
+		for (const snapshot of snapshotsResult.value) {
+			if (snapshot.id === parentCategoryId) {
+				parent = snapshot
+			} else {
+				siblings.push(snapshot)
+			}
+		}
+
+		return ok({ parent: parent, siblings: siblings })
+	}
+
+	async findMaxDisplayOrderByParent(ctx: RequestContext, parentCategoryId: number): Promise<Result<number | null, RequestAbortedError | UnexpectedError>> {
+		if (ctx.signal.aborted) {
+			return err(new RequestAbortedError("Request aborted", ctx.signal.reason))
+		}
+
+		const query = this.tx
+			.selectFrom("service_categories")
+			.select("display_order")
+			.where("parent_category_id", "=", String(parentCategoryId))
+			.orderBy("display_order", "desc")
+			.limit(1)
+			.executeTakeFirst({ signal: ctx.signal })
+
+		const result = await ResultAsync.fromPromise(query, (error) => mapUnexpectedError(error, ctx.signal))
+		if (result.isErr()) {
+			return err(result.error)
+		}
+		if (result.value === undefined) {
+			return ok(null)
+		}
+
+		return ok(result.value.display_order)
 	}
 
 	async create(ctx: RequestContext, data: NormalizedNewServiceCategoryData): Promise<Result<ServiceCategoryRecord, ConflictError | RequestAbortedError | UnexpectedError>> {
@@ -118,9 +232,53 @@ export class PgServiceCategoriesRepository implements ServiceCategoryRepository 
 
 		return ok(undefined)
 	}
+
+	async applyDisplayOrders(ctx: RequestContext, updates: readonly ServiceCategoryDisplayOrderUpdate[]): Promise<Result<void, RequestAbortedError | UnexpectedError>> {
+		if (ctx.signal.aborted) {
+			return err(new RequestAbortedError("Request aborted", ctx.signal.reason))
+		}
+		if (updates.length === 0) {
+			return ok(undefined)
+		}
+
+		const ordered = [...updates].sort((a, b) => a.id - b.id)
+		for (const item of ordered) {
+			if (ctx.signal.aborted) {
+				return err(new RequestAbortedError("Request aborted", ctx.signal.reason))
+			}
+
+			const query = this.tx
+				.updateTable("service_categories")
+				.set({
+					display_order: item.displayOrder,
+					updated_at: sql<Date>`NOW()`,
+				})
+				.where("id", "=", String(item.id))
+				.execute({ signal: ctx.signal })
+
+			const result = await ResultAsync.fromPromise(query, (error) => mapUnexpectedError(error, ctx.signal))
+			if (result.isErr()) {
+				return err(result.error)
+			}
+		}
+
+		return ok(undefined)
+	}
 }
 
-function mapUnexpectedReadError(error: unknown, signal: AbortSignal): RequestAbortedError | UnexpectedError {
+function mapSnapshots(rows: readonly ServiceCategorySnapshotRow[]): Result<readonly ServiceCategoryDbSnapshot[], UnexpectedError> {
+	const snapshots: ServiceCategoryDbSnapshot[] = []
+	for (const row of rows) {
+		const mapped = toServiceCategorySnapshot(row)
+		if (mapped.isErr()) {
+			return err(mapped.error)
+		}
+		snapshots.push(mapped.value)
+	}
+	return ok(snapshots)
+}
+
+function mapUnexpectedError(error: unknown, signal: AbortSignal): RequestAbortedError | UnexpectedError {
 	if (signal.aborted) {
 		return new RequestAbortedError("Request aborted", error)
 	}

@@ -1,7 +1,7 @@
 import { describe, expect, test } from "bun:test"
 
 import { DomainValidationError } from "src/core/errors"
-import { ServiceCategory, type ServiceCategoryDbSnapshot } from "./service-category.domain"
+import { MAX_REORDERABLE_SERVICE_CATEGORIES, ServiceCategory, type ServiceCategoryDbSnapshot } from "./service-category.domain"
 
 function makeRootSnapshot(overrides?: Partial<ServiceCategoryDbSnapshot>): ServiceCategoryDbSnapshot {
 	return {
@@ -51,7 +51,6 @@ describe("ServiceCategory", () => {
 					parentCategoryId: 1,
 					isCustom: true,
 					isActive: true,
-					displayOrder: 0,
 				})
 			})
 
@@ -60,7 +59,6 @@ describe("ServiceCategory", () => {
 					name: "กายภาพบำบัด",
 					description: "   ",
 					parentCategoryId: 4,
-					displayOrder: 32767,
 					isActive: false,
 				})
 
@@ -74,7 +72,6 @@ describe("ServiceCategory", () => {
 					parentCategoryId: 4,
 					isCustom: true,
 					isActive: false,
-					displayOrder: 32767,
 				})
 			})
 
@@ -127,17 +124,60 @@ describe("ServiceCategory", () => {
 					}
 				}
 			})
+		})
+	})
 
-			test("rejects displayOrder outside 0..32767 or non-integer", () => {
-				for (const badOrder of [-1, 32768, 1.5, Number.NaN]) {
-					const result = ServiceCategory.validateCreate({ name: "Valid", parentCategoryId: 1, displayOrder: badOrder })
-					expect(result.isErr()).toBe(true)
-					if (result.isErr()) {
-						expect(result.error).toBeInstanceOf(DomainValidationError)
-						expect(result.error.message).toBe("Field 'display_order' must be an integer between 0 and 32767.")
-					}
-				}
-			})
+	describe("computeNextSiblingDisplayOrder", () => {
+		test("handles empty, normal step, near-cap +1, and cap overflow", () => {
+			expect(ServiceCategory.computeNextSiblingDisplayOrder(null)._unsafeUnwrap()).toBe(10)
+			expect(ServiceCategory.computeNextSiblingDisplayOrder(0)._unsafeUnwrap()).toBe(10)
+			expect(ServiceCategory.computeNextSiblingDisplayOrder(20)._unsafeUnwrap()).toBe(30)
+			expect(ServiceCategory.computeNextSiblingDisplayOrder(32757)._unsafeUnwrap()).toBe(32767)
+			expect(ServiceCategory.computeNextSiblingDisplayOrder(32760)._unsafeUnwrap()).toBe(32761)
+			expect(ServiceCategory.computeNextSiblingDisplayOrder(32766)._unsafeUnwrap()).toBe(32767)
+			expect(ServiceCategory.computeNextSiblingDisplayOrder(32767)._unsafeUnwrapErr()).toBeInstanceOf(DomainValidationError)
+		})
+	})
+
+	describe("validateReorder, validateReorderParent & planReorder", () => {
+		test("validates reorder inputs and rejects empty, over-cap, non-positive, or duplicate IDs", () => {
+			expect(ServiceCategory.validateReorder({ parentCategoryId: null, sortedIds: [2, 1] }).isOk()).toBe(true)
+			expect(ServiceCategory.validateReorder({ parentCategoryId: 1, sortedIds: [20, 21] }).isOk()).toBe(true)
+			expect(ServiceCategory.validateReorder({ parentCategoryId: 0, sortedIds: [1] })._unsafeUnwrapErr()).toBeInstanceOf(DomainValidationError)
+			expect(ServiceCategory.validateReorder({ parentCategoryId: null, sortedIds: [] })._unsafeUnwrapErr()).toBeInstanceOf(DomainValidationError)
+			expect(
+				ServiceCategory.validateReorder({
+					parentCategoryId: null,
+					sortedIds: Array.from({ length: MAX_REORDERABLE_SERVICE_CATEGORIES + 1 }, (_, i) => i + 1),
+				})._unsafeUnwrapErr()
+			).toBeInstanceOf(DomainValidationError)
+			expect(ServiceCategory.validateReorder({ parentCategoryId: null, sortedIds: [1, 1] })._unsafeUnwrapErr().message).toBe(
+				"Field 'sorted_ids' must not contain duplicate IDs."
+			)
+			expect(ServiceCategory.validateReorder({ parentCategoryId: null, sortedIds: [0] })._unsafeUnwrapErr()).toBeInstanceOf(DomainValidationError)
+		})
+
+		test("validates reorder parent is a standard root", () => {
+			expect(ServiceCategory.validateReorderParent(makeRootSnapshot()).isOk()).toBe(true)
+			expect(ServiceCategory.validateReorderParent(makeCustomSnapshot())._unsafeUnwrapErr()).toBeInstanceOf(DomainValidationError)
+			expect(ServiceCategory.validateReorderParent(makeRootSnapshot({ parentCategoryId: 9 }))._unsafeUnwrapErr()).toBeInstanceOf(DomainValidationError)
+		})
+
+		test("plans only changed display orders and rejects wrong-parent, duplicate, or incomplete sibling sets", () => {
+			const s1 = makeCustomSnapshot({ id: 10, displayOrder: 10 })
+			const s2 = makeCustomSnapshot({ id: 20, displayOrder: 20 })
+			const s3 = makeCustomSnapshot({ id: 30, displayOrder: 30 })
+
+			expect(ServiceCategory.planReorder([10, 20, 30], [s1, s2, s3])._unsafeUnwrap()).toEqual([])
+			expect(ServiceCategory.planReorder([10, 30, 20], [s1, s2, s3])._unsafeUnwrap()).toEqual([
+				{ id: 30, displayOrder: 20 },
+				{ id: 20, displayOrder: 30 },
+			])
+			expect(ServiceCategory.planReorder([10, 20], [s1, s2, s3])._unsafeUnwrapErr().message).toBe(
+				"Field 'sorted_ids' must include all sibling categories under the target parent."
+			)
+			expect(ServiceCategory.planReorder([10, 20, 99], [s1, s2, s3])._unsafeUnwrapErr().message).toBe("All service category IDs must belong to the target parent.")
+			expect(ServiceCategory.planReorder([10, 10, 20], [s1, s2, s3])._unsafeUnwrapErr().message).toBe("Field 'sorted_ids' must not contain duplicate IDs.")
 		})
 	})
 
@@ -172,13 +212,12 @@ describe("ServiceCategory", () => {
 
 	describe("validateUpdate & validateUpdateAgainstParent", () => {
 		describe("Happy cases", () => {
-			test("allows editing name, description, and displayOrder on standard root with null parent and isActive true", () => {
+			test("allows editing name and description on standard root with null parent and isActive true", () => {
 				const root = ServiceCategory.fromServiceCategoryDb(makeRootSnapshot())
 				const validated = ServiceCategory.validateUpdate({
 					name: "  ตรวจทั่วไปและปรึกษา  ",
 					description: "   ",
 					parentCategoryId: null,
-					displayOrder: 15,
 					isActive: true,
 				})
 				expect(validated.isOk()).toBe(true)
@@ -197,7 +236,6 @@ describe("ServiceCategory", () => {
 					name: "ตรวจสุขภาพแมวสูงวัย",
 					description: null,
 					parentCategoryId: 1,
-					displayOrder: 30,
 					isActive: false,
 				})
 				expect(validated.isOk()).toBe(true)
@@ -217,7 +255,6 @@ describe("ServiceCategory", () => {
 					name: root.name,
 					description: root.description,
 					parentCategoryId: 2,
-					displayOrder: root.displayOrder,
 					isActive: true,
 				})
 				expect(validated.isOk()).toBe(true)
@@ -239,7 +276,6 @@ describe("ServiceCategory", () => {
 					name: root.name,
 					description: root.description,
 					parentCategoryId: null,
-					displayOrder: root.displayOrder,
 					isActive: false,
 				})
 				expect(validated.isOk()).toBe(true)
@@ -261,7 +297,6 @@ describe("ServiceCategory", () => {
 					name: custom.name,
 					description: custom.description,
 					parentCategoryId: null,
-					displayOrder: custom.displayOrder,
 					isActive: true,
 				})
 				expect(validated.isOk()).toBe(true)
@@ -283,7 +318,6 @@ describe("ServiceCategory", () => {
 					name: custom.name,
 					description: custom.description,
 					parentCategoryId: 20,
-					displayOrder: custom.displayOrder,
 					isActive: true,
 				})
 				expect(validated.isOk()).toBe(true)
@@ -305,7 +339,6 @@ describe("ServiceCategory", () => {
 					name: custom.name,
 					description: custom.description,
 					parentCategoryId: 21,
-					displayOrder: custom.displayOrder,
 					isActive: true,
 				})
 				expect(validated.isOk()).toBe(true)
@@ -331,29 +364,48 @@ describe("ServiceCategory", () => {
 					name: custom.name,
 					description: custom.description,
 					parentCategoryId: custom.parentCategoryId,
-					displayOrder: custom.displayOrder,
 					isActive: custom.isActive,
 				})
 
 				expect(plan).toEqual({ hasChanges: false, changes: {} })
 			})
 
-			test("returns only changed fields", () => {
+			test("returns only changed fields and sets displayOrder only when nextDisplayOrder differs", () => {
 				const custom = ServiceCategory.fromServiceCategoryDb(makeCustomSnapshot())
-				const plan = custom.planUpdate({
-					name: custom.name,
-					description: null,
-					parentCategoryId: 1,
-					displayOrder: custom.displayOrder,
-					isActive: false,
-				})
+				const sameOrder = custom.planUpdate(
+					{
+						name: custom.name,
+						description: null,
+						parentCategoryId: 1,
+						isActive: false,
+					},
+					custom.displayOrder
+				)
 
-				expect(plan).toEqual({
+				expect(sameOrder).toEqual({
 					hasChanges: true,
 					changes: {
 						description: null,
 						parentCategoryId: 1,
 						isActive: false,
+					},
+				})
+
+				const newOrder = custom.planUpdate(
+					{
+						name: custom.name,
+						description: custom.description,
+						parentCategoryId: 1,
+						isActive: custom.isActive,
+					},
+					40
+				)
+
+				expect(newOrder).toEqual({
+					hasChanges: true,
+					changes: {
+						parentCategoryId: 1,
+						displayOrder: 40,
 					},
 				})
 			})

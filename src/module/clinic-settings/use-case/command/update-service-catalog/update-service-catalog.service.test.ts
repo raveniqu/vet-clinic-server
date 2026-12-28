@@ -21,7 +21,6 @@ const existingCatalog: ServiceCatalogDbSnapshot = {
 	requiresVeterinarian: true,
 	isTaxable: true,
 	status: "ACTIVE",
-	displayOrder: 10,
 }
 
 const activeCategory: ServiceCategoryDbSnapshot = {
@@ -71,7 +70,6 @@ const sameAsExisting = {
 	requiresVeterinarian: existingCatalog.requiresVeterinarian,
 	isTaxable: existingCatalog.isTaxable,
 	status: existingCatalog.status,
-	displayOrder: existingCatalog.displayOrder,
 }
 
 describe("UpdateServiceCatalogService", () => {
@@ -85,14 +83,29 @@ describe("UpdateServiceCatalogService", () => {
 							calls.categoryLookup = true
 							return ok(null)
 						},
+						async findByIds() {
+							throw new Error("unused")
+						},
 						async findByIdForUpdate() {
 							calls.categoryLookup = true
 							return ok(null)
+						},
+						async findByIdsForUpdate() {
+							throw new Error("unused")
+						},
+						async findScopeForReorderForUpdate() {
+							throw new Error("unused")
+						},
+						async findMaxDisplayOrderByParent() {
+							throw new Error("unused")
 						},
 						async create() {
 							throw new Error("unused")
 						},
 						async applyUpdate() {
+							throw new Error("unused")
+						},
+						async applyDisplayOrders() {
 							throw new Error("unused")
 						},
 					},
@@ -130,14 +143,29 @@ describe("UpdateServiceCatalogService", () => {
 							calls.categoryLookup = true
 							return ok(inactiveCategory)
 						},
+						async findByIds() {
+							throw new Error("unused")
+						},
 						async findByIdForUpdate() {
 							calls.categoryLookup = true
 							return ok(inactiveCategory)
+						},
+						async findByIdsForUpdate() {
+							throw new Error("unused")
+						},
+						async findScopeForReorderForUpdate() {
+							throw new Error("unused")
+						},
+						async findMaxDisplayOrderByParent() {
+							throw new Error("unused")
 						},
 						async create() {
 							throw new Error("unused")
 						},
 						async applyUpdate() {
+							throw new Error("unused")
+						},
+						async applyDisplayOrders() {
 							throw new Error("unused")
 						},
 					},
@@ -178,13 +206,28 @@ describe("UpdateServiceCatalogService", () => {
 						async findById() {
 							throw new Error("unused")
 						},
+						async findByIds() {
+							throw new Error("unused")
+						},
 						async findByIdForUpdate() {
 							return ok(activeCategory)
+						},
+						async findByIdsForUpdate() {
+							throw new Error("unused")
+						},
+						async findScopeForReorderForUpdate() {
+							throw new Error("unused")
+						},
+						async findMaxDisplayOrderByParent() {
+							throw new Error("unused")
 						},
 						async create() {
 							throw new Error("unused")
 						},
 						async applyUpdate() {
+							throw new Error("unused")
+						},
+						async applyDisplayOrders() {
 							throw new Error("unused")
 						},
 					},
@@ -225,13 +268,28 @@ describe("UpdateServiceCatalogService", () => {
 						async findById() {
 							throw new Error("unused")
 						},
+						async findByIds() {
+							throw new Error("unused")
+						},
 						async findByIdForUpdate() {
+							throw new Error("unused")
+						},
+						async findByIdsForUpdate() {
+							throw new Error("unused")
+						},
+						async findScopeForReorderForUpdate() {
+							throw new Error("unused")
+						},
+						async findMaxDisplayOrderByParent() {
 							throw new Error("unused")
 						},
 						async create() {
 							throw new Error("unused")
 						},
 						async applyUpdate() {
+							throw new Error("unused")
+						},
+						async applyDisplayOrders() {
 							throw new Error("unused")
 						},
 					},
@@ -266,13 +324,28 @@ describe("UpdateServiceCatalogService", () => {
 						async findById() {
 							throw new Error("unused")
 						},
+						async findByIds() {
+							throw new Error("unused")
+						},
 						async findByIdForUpdate() {
 							return ok(category)
+						},
+						async findByIdsForUpdate() {
+							throw new Error("unused")
+						},
+						async findScopeForReorderForUpdate() {
+							throw new Error("unused")
+						},
+						async findMaxDisplayOrderByParent() {
+							throw new Error("unused")
 						},
 						async create() {
 							throw new Error("unused")
 						},
 						async applyUpdate() {
+							throw new Error("unused")
+						},
+						async applyDisplayOrders() {
 							throw new Error("unused")
 						},
 					},
@@ -316,13 +389,28 @@ describe("UpdateServiceCatalogService", () => {
 						async findById() {
 							throw new Error("unused")
 						},
+						async findByIds() {
+							throw new Error("unused")
+						},
 						async findByIdForUpdate() {
+							throw new Error("unused")
+						},
+						async findByIdsForUpdate() {
+							throw new Error("unused")
+						},
+						async findScopeForReorderForUpdate() {
+							throw new Error("unused")
+						},
+						async findMaxDisplayOrderByParent() {
 							throw new Error("unused")
 						},
 						async create() {
 							throw new Error("unused")
 						},
 						async applyUpdate() {
+							throw new Error("unused")
+						},
+						async applyDisplayOrders() {
 							throw new Error("unused")
 						},
 					},

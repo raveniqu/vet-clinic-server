@@ -15,7 +15,7 @@ CREATE TABLE service_catalogs (
     description TEXT NULL,
 
     -- Duration & Buffers (minutes)
-    -- Semantic defaults (buffers, flags, status, display_order) are owned by the application layer.
+    -- Semantic defaults (buffers, flags, status) are owned by the application layer.
     service_duration_minutes SMALLINT NOT NULL,
     pre_buffer_minutes SMALLINT NOT NULL,
     post_buffer_minutes SMALLINT NOT NULL,
@@ -25,9 +25,8 @@ CREATE TABLE service_catalogs (
     requires_veterinarian BOOLEAN NOT NULL,
     is_taxable BOOLEAN NOT NULL,
 
-    -- Lifecycle & Display Order
+    -- Lifecycle
     status VARCHAR(20) NOT NULL,
-    display_order SMALLINT NOT NULL,
 
     -- Audit Timestamps
     created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
@@ -45,8 +44,5 @@ CREATE TABLE service_catalogs (
     ),
     CONSTRAINT chk_service_catalogs_status CHECK (
         status IN ('DRAFT', 'ACTIVE', 'SUSPENDED', 'DISCONTINUED')
-    ),
-    CONSTRAINT chk_service_catalogs_display_order CHECK (
-        display_order >= 0
     )
 );

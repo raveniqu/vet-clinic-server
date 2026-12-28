@@ -3,7 +3,6 @@ import { t } from "elysia"
 import {
 	MAX_SERVICE_BUFFER_MINUTES,
 	MAX_SERVICE_CATALOG_DESCRIPTION_LENGTH,
-	MAX_SERVICE_CATALOG_DISPLAY_ORDER,
 	MAX_SERVICE_CATALOG_NAME_LENGTH,
 	MAX_SERVICE_DURATION_MINUTES,
 	MIN_SERVICE_BUFFER_MINUTES,
@@ -15,7 +14,6 @@ import { MAX_SERVICE_PRICE_REASON_LENGTH } from "src/module/clinic-settings/doma
 export const StrictPositiveIntSchema = t.Number({ minimum: 1, maximum: Number.MAX_SAFE_INTEGER, multipleOf: 1 })
 const StrictDurationSchema = t.Number({ minimum: MIN_SERVICE_DURATION_MINUTES, maximum: MAX_SERVICE_DURATION_MINUTES, multipleOf: 1 })
 const StrictBufferSchema = t.Number({ minimum: MIN_SERVICE_BUFFER_MINUTES, maximum: MAX_SERVICE_BUFFER_MINUTES, multipleOf: 1 })
-const StrictDisplayOrderSchema = t.Number({ minimum: 0, maximum: MAX_SERVICE_CATALOG_DISPLAY_ORDER, multipleOf: 1 })
 
 export const ServiceCatalogStatusSchema = t.Union([t.Literal("DRAFT"), t.Literal("ACTIVE"), t.Literal("SUSPENDED"), t.Literal("DISCONTINUED")])
 export const ServicePriceStatusSchema = t.Union([t.Literal("DRAFT"), t.Literal("ACTIVE"), t.Literal("ENDED"), t.Literal("CANCELLED")])
@@ -56,7 +54,6 @@ export const CreateServiceCatalogBodySchema = t.Object(
 		requires_veterinarian: t.Optional(t.Boolean()),
 		is_taxable: t.Optional(t.Boolean()),
 		status: t.Optional(ServiceCatalogStatusSchema),
-		display_order: t.Optional(StrictDisplayOrderSchema),
 		initial_price: CreateInitialServicePriceBodySchema,
 	},
 	{ additionalProperties: false }
@@ -74,7 +71,6 @@ export const UpdateServiceCatalogBodySchema = t.Object(
 		requires_veterinarian: t.Boolean(),
 		is_taxable: t.Boolean(),
 		status: ServiceCatalogStatusSchema,
-		display_order: StrictDisplayOrderSchema,
 	},
 	{ additionalProperties: false }
 )
@@ -108,7 +104,6 @@ export const ServiceCatalogItemResponseSchema = t.Object(
 		requires_veterinarian: t.Boolean(),
 		is_taxable: t.Boolean(),
 		status: ServiceCatalogStatusSchema,
-		display_order: t.Integer({ minimum: 0, maximum: MAX_SERVICE_CATALOG_DISPLAY_ORDER }),
 		created_at: t.String({ format: "date-time" }),
 		updated_at: t.String({ format: "date-time" }),
 	},

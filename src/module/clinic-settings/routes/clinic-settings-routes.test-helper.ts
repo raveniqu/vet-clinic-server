@@ -11,6 +11,7 @@ export const unusedServiceCategoriesRoutes = createServiceCategoriesRoutes({
 	listServiceCategoriesService: { execute: async () => unusedStubError() },
 	createServiceCategoryService: { execute: async () => unusedStubError() },
 	updateServiceCategoryService: { execute: async () => unusedStubError() },
+	reorderServiceCategoriesService: { execute: async () => unusedStubError() },
 })
 
 export const unusedServiceCatalogsRoutes = createServiceCatalogsRoutes({
