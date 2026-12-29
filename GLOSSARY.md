@@ -83,3 +83,23 @@ _Avoid_: Clinic Info, Clinic Settings, Organization Profile
 **Clinic Business Hours**:
 The clinic's regular weekly operating schedule across Monday (`1`) through Sunday (`7`) in `Asia/Bangkok`, defining each weekday's open/closed state and single same-day opening and closing time; separate from ad-hoc holiday or temporary closures.
 _Avoid_: Operating Hours, Schedule Config, Working Hours, Opening Hours
+
+**Service Category**:
+A two-level classification for clinic services consisting of 11 built-in standard root categories (which determine appointment grouping and calendar display) and clinic-created custom subcategories nested directly under a standard root; custom subcategories can be deactivated without deleting historical records, while standard roots remain active.
+_Avoid_: Service Group, Service Type
+
+**Service Catalog**:
+A clinic service offering assigned to a **Service Category** with service duration, pre/post buffer durations, appointment/veterinarian/VAT-taxability flags, and a **Service Catalog Status**; never hard-deleted once created.
+_Avoid_: Service Item, Treatment Catalog
+
+**Service Catalog Status**:
+The lifecycle state of a **Service Catalog** (`DRAFT`, `ACTIVE`, `SUSPENDED`, or `DISCONTINUED`); all transitions are freely reversible so accidental suspension or discontinuation can be undone.
+_Avoid_: Service State, `INACTIVE`
+
+**Service Price**:
+An effective-dated standard price in THB for a **Service Catalog** over a half-open validity interval (`[effective_from, effective_to)`) with a **Service Price Status** and optional reason; editable only while `DRAFT` and immutable once published, with non-overlapping `ACTIVE` intervals enforced per **Service Catalog** and automatic closing of strictly earlier active prices when requested.
+_Avoid_: Price Entry, Rate Card, Fee Schedule
+
+**Service Price Status**:
+The workflow state of a **Service Price** (`DRAFT`, `ACTIVE`, `ENDED`, or `CANCELLED`); whether a published price is currently in effect, scheduled for the future, or past its end time is derived from `effective_from` and `effective_to` against current time rather than stored as a separate `SCHEDULED` status, and `ENDED` and `CANCELLED` are terminal.
+_Avoid_: `EXPIRED`, `SCHEDULED`

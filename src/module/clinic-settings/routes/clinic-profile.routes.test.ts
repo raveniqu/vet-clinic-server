@@ -18,6 +18,7 @@ import type { AuthGuardDeps } from "src/shared/http/auth-plugin"
 import type { ErrorResponseBody } from "src/shared/http/error-plugin"
 import { createClinicBusinessHoursRoutes } from "./clinic-business-hours.routes"
 import { createClinicProfileRoutes } from "./clinic-profile.routes"
+import { unusedServiceCatalogsRoutes, unusedServiceCategoriesRoutes, unusedServicePricesRoutes } from "./clinic-settings-routes.test-helper"
 
 const sampleProfile: GetClinicProfileResult = {
 	id: 1,
@@ -97,6 +98,9 @@ function makeTestApp(options: {
 				getClinicBusinessHoursService: unusedGetBusinessHoursService,
 				updateClinicBusinessHoursService: unusedUpdateBusinessHoursService,
 			}),
+			serviceCategoriesRoutes: unusedServiceCategoriesRoutes,
+			serviceCatalogsRoutes: unusedServiceCatalogsRoutes,
+			servicePricesRoutes: unusedServicePricesRoutes,
 		}),
 	})
 }

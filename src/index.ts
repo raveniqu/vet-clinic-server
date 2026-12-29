@@ -69,6 +69,7 @@ const emergencyRegistrationModule = createEmergencyRegistrationModule({
 const clinicSettingsModule = createClinicSettingsModule({
 	rwDb: db.rw,
 	roDb: db.ro,
+	clock: clock,
 })
 
 const app = createApp({
