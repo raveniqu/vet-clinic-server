@@ -32,6 +32,9 @@ jobs:
             - name: Lint
               run: bun run lint
 
+            - name: Lint boundaries
+              run: bun run lint:boundaries
+
             - name: Typecheck
               run: bunx tsc --noEmit
 

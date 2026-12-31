@@ -10,7 +10,9 @@ description: >-
 
 ## 1. Structure: 1 Scenario per API -> 1 `Regression Suite`
 
-- **Endpoint Test Cases**: Create focused cases under the API endpoint (`TC-01`, `TC-02`, ...) via `apidog test-case` (validating JSON payloads with `apidog cli-schema validate`), bound to the matching `responseId` so Apidog **Response Validation (Contract testing)** runs automatically.
+- **Endpoint Test Cases vs Scenario-only `MANUAL` steps**:
+  - **Stateless / single-request endpoints** (e.g. `GET /health`, standalone smoke/validation checks): create focused cases under the API endpoint (`TC-01`, `TC-02`, ...) via `apidog test-case` (validating JSON payloads with `apidog cli-schema validate`), bound to the matching `responseId` so Apidog **Response Validation (Contract testing)** runs automatically, then import into the scenario with `SYNC_WITH_TEST_CASE`.
+  - **Stateful / auth-chained endpoints** (need `[Prepare]` login, `[Setup]`, `[Verify]`, and `[Teardown]`/restore + FK-safe DB cleanup, e.g. `clinic-settings`): author `TC-*` cases directly as `MANUAL` steps inside the Test Scenario and skip duplicating them in the endpoint `Test Cases` tab.
 - **Test Scenarios (strict 1:1 with API endpoints)**: Create **1 test scenario per 1 API endpoint** (e.g. `GET List owners`, `GET Get list pets`, `POST Register a new pet`) inside the feature's scenario folder (`module_<feature>`, e.g. `module_pet`). Never bundle multiple endpoints into one scenario; add new cases for existing endpoints (e.g. `TC-08` on `DELETE /api/v1/owners/{id}`) to that endpoint's existing scenario. Organize cases into groups (`Happy Case`, `Boundary Case`, `Validation Case`, `Conflict Case`) with `SYNC_WITH_TEST_CASE` bindings where applicable.
 - **Test Suite**: Import each API's Test Scenario into **1 `Regression Suite`** (`<suiteId>`) targeting `DEV` (`<devEnvId>`). Run locally via `apidog run --test-suite <suiteId> -e <localEnvId> -r cli` (or `-e <devEnvId>` for DEV).
 
@@ -31,9 +33,11 @@ description: >-
 - **Backend-encrypted / hashed data** (e.g. `INDIVIDUAL` `tax_id` requiring `AES-256-GCM` + `HMAC-SHA256`): use an explicit HTTP `[Prepare]` step (`POST /api/v1/owners`, `SYNC_MODE: MANUAL`) in the Test Scenario before the test step.
   - Cross-step variables in Test Scenarios **must** use `pm.variables.set(...)` / `pm.variables.get(...)` (local/temporary scenario-scoped variables — never `pm.environment.set(...)`, which piles up persistent environment variables).
   - Always give the user a complete, copy-pasteable recipe (Pre-request `commonScript` + `customScript`, JSON body, Post-response `pm.variables.set`, and FK-ordered SQL cleanup).
+- **Shared-DEV resilience (never assume empty parent rows):** When a scenario tests complete-set operations (e.g., bulk sibling reorder) against shared master data, never assume `roots[0]` has zero children on **DEV**; dynamically select a parent with zero existing children (or include existing IDs) in `[Setup]`, and restrict any manual DEV cleanup strictly to `E2E_*`-prefixed test rows so manual DEV data is never deleted.
 - **FK delete order**:
   - Owners: `owner_consents.owner_id` uses `ON DELETE RESTRICT`, so always `DELETE FROM owner_consents` before `DELETE FROM owners`.
   - Pets: delete `pet_weights` -> `pets` -> `pet_breeds` -> `pet_species`, and always delete `pets` before `owners`.
+  - Clinic Services: delete `service_prices` -> `service_catalogs` -> custom `service_categories` (`WHERE is_custom = TRUE`).
 
 ## 4. Apidog CLI Workflow & Guardrails
 

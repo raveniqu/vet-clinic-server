@@ -38,7 +38,7 @@ Feature-sliced OOP CQRS. Business logic never lives in routes: routes parse, del
 ### Elysia
 
 - 1 Elysia instance = 1 controller: define routes on the instance returned by `create*Routes()` for type inference.
-- Unique `{ name: "..." }` on every plugin for singleton dedup; set `normalize: false` on sub-routers so `additionalProperties: false` rejects unknown fields with `400`.
+- Unique `{ name: "..." }` on every plugin for singleton dedup; set `normalize: false` on sub-routers (enforced by `bun run lint:boundaries`).
 - Never pass full Elysia `Context` into services. Destructure `{ body, query, params, set, ctx }` in `routes.ts`, pass plain values to `*Service.execute(ctx, req)`.
 - `.derive()`/`.decorate()` only for per-request data (`ctx: RequestContext`).
 - `t` (TypeBox) in `contracts.ts` = single source of truth for HTTP validation; derive types with `.static`/`UnwrapSchema`. No class instances as HTTP models.
@@ -118,7 +118,7 @@ Feature-sliced OOP CQRS. Business logic never lives in routes: routes parse, del
 - **Secrets:** only via env. `.env.local`, `.env.docker` are never committed, read, or echoed by agents. Document vars in `.env.example`. Never log secrets, tokens, `Cookie`, `Authorization`.
 - **Config:** validate all env at boot in `src/shared/config/env.ts` (TypeBox), only file reading `process.env` (alongside `src/index.ts` passing `process.env` to `loadConfig`).
 - **SQL injection:** rely on Kysely parameterization. Dynamic `ORDER BY`/column names map through an explicit `as const` allowlist. **Ban `sql.raw()`** (enforced by `bun run lint:boundaries`). Escape `%`, `_`, `\` before `LIKE`/`ILIKE`.
-- **Mass assignment:** `{ additionalProperties: false }` on all `t.Object` request body/query contracts.
+- **Mass assignment:** `{ additionalProperties: false }` on all `t.Object` request body/query/input contracts (enforced by `bun run lint:boundaries`).
 - **Headers/CORS:** `src/shared/http/security-plugin.ts` (native headers + `@elysiajs/cors` via `CORS_ORIGINS`). No Helmet wrappers; never `*` or `origin: true` in production.
 
 ---
