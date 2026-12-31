@@ -109,6 +109,7 @@ describe("POST /api/v1/emergency-registrations", () => {
 				makeValidPayload({ pet_species_id: 0 }),
 				makeValidPayload({ pet_species_id: -5 }),
 				makeValidPayload({ pet_species_id: 1.5 }),
+				makeValidPayload({ pet_species_id: "1" }),
 				makeValidPayload({ first_name: "" }),
 				{ prefix: "MR", first_name: "สมชาย" },
 			]) {

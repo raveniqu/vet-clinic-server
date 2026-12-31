@@ -130,6 +130,16 @@ describe("createPetWriteRoutes", () => {
 				expect(registerSpy).not.toHaveBeenCalled()
 			})
 
+			test("returns 400 on numeric-string IDs without calling service", async () => {
+				const { app, registerSpy } = makeTestApp()
+
+				for (const override of [{ owner_id: "10" }, { species_id: "1" }, { breed_id: "2" }]) {
+					const res = await app.handle(jsonRequest("POST", "/api/v1/pets", makeValidRegisterBody(override)))
+					expect(res.status).toBe(400)
+				}
+				expect(registerSpy).not.toHaveBeenCalled()
+			})
+
 			test("maps DomainValidationError to 422 and ConflictError to 409", async () => {
 				const app422 = makeTestApp({
 					registerPetService: { execute: async () => err(new DomainValidationError("Bad name")) },
@@ -190,6 +200,16 @@ describe("createPetWriteRoutes", () => {
 				expect(badId.status).toBe(400)
 				expect(badIdAlpha.status).toBe(400)
 				expect(extraField.status).toBe(400)
+				expect(updateSpy).not.toHaveBeenCalled()
+			})
+
+			test("returns 400 on numeric-string IDs without calling service", async () => {
+				const { app, updateSpy } = makeTestApp()
+
+				for (const override of [{ owner_id: "10" }, { species_id: "1" }, { breed_id: "2" }]) {
+					const res = await app.handle(jsonRequest("PUT", "/api/v1/pets/12", makeValidUpdateBody(override)))
+					expect(res.status).toBe(400)
+				}
 				expect(updateSpy).not.toHaveBeenCalled()
 			})
 

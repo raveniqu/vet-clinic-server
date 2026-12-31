@@ -13,12 +13,15 @@ export const PetStatusSchema = t.Union([t.Literal("ACTIVE"), t.Literal("INACTIVE
 const DateOfBirthWireSchema = t.Union([t.String({ pattern: "^[0-9]{4}-[0-9]{2}-[0-9]{2}$" }), t.String({ pattern: "^\\s*$" })])
 const MicrochipWireSchema = t.Union([t.String({ pattern: "^[0-9]{15}$" }), t.String({ pattern: "^\\s*$" })])
 
+// Use t.Number + multipleOf: 1 because Elysia 1.4 coerces numeric strings (e.g. "1") for t.Integer even with normalize: false.
+const PositiveIntBodySchema = t.Number({ minimum: 1, maximum: Number.MAX_SAFE_INTEGER, multipleOf: 1 })
+
 export const RegisterPetBodySchema = t.Object(
 	{
-		owner_id: t.Integer({ minimum: 1 }),
+		owner_id: PositiveIntBodySchema,
 		name: t.String({ maxLength: 150 }),
-		species_id: t.Integer({ minimum: 1 }),
-		breed_id: t.Optional(t.Nullable(t.Integer({ minimum: 1 }))),
+		species_id: PositiveIntBodySchema,
+		breed_id: t.Optional(t.Nullable(PositiveIntBodySchema)),
 		sex: PetSexSchema,
 		reproductive_status: PetReproductiveStatusSchema,
 		date_of_birth: t.Optional(t.Nullable(DateOfBirthWireSchema)),
@@ -35,10 +38,10 @@ export const RegisterPetBodySchema = t.Object(
 
 export const UpdatePetBodySchema = t.Object(
 	{
-		owner_id: t.Integer({ minimum: 1 }),
+		owner_id: PositiveIntBodySchema,
 		name: t.String({ maxLength: 150 }),
-		species_id: t.Integer({ minimum: 1 }),
-		breed_id: t.Optional(t.Nullable(t.Integer({ minimum: 1 }))),
+		species_id: PositiveIntBodySchema,
+		breed_id: t.Optional(t.Nullable(PositiveIntBodySchema)),
 		sex: PetSexSchema,
 		reproductive_status: PetReproductiveStatusSchema,
 		date_of_birth: t.Optional(t.Nullable(DateOfBirthWireSchema)),

@@ -6,7 +6,7 @@ export const EmergencyRegistrationBodySchema = t.Object(
 		first_name: t.String({ minLength: 1, maxLength: 255 }),
 		phone_no: t.String({ minLength: 1, maxLength: 30 }),
 		pet_name: t.String({ minLength: 1, maxLength: 150 }),
-		pet_species_id: t.Integer({ minimum: 1 }),
+		pet_species_id: t.Number({ minimum: 1, maximum: Number.MAX_SAFE_INTEGER, multipleOf: 1 }),
 	},
 	{ additionalProperties: false }
 )
