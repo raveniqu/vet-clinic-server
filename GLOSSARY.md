@@ -85,7 +85,7 @@ The clinic's regular weekly operating schedule across Monday (`1`) through Sunda
 _Avoid_: Operating Hours, Schedule Config, Working Hours, Opening Hours
 
 **Service Category**:
-A two-level classification for clinic services consisting of 11 built-in standard root categories (which determine appointment grouping and calendar display) and clinic-created custom subcategories nested directly under a standard root; custom subcategories can be deactivated without deleting historical records, while standard roots remain active.
+A two-level classification for clinic services consisting of 11 built-in standard root categories (which determine appointment grouping and calendar display) and clinic-created custom subcategories nested directly under a standard root; custom subcategories can be updated, reordered, or deleted when unreferenced by any **Service Catalog**, while standard roots cannot be deleted.
 _Avoid_: Service Group, Service Type
 
 **Service Catalog**:

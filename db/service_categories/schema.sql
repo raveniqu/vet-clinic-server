@@ -2,7 +2,7 @@
 -- Table: service_categories
 -- Description: Two-level master registry of veterinary clinic service categories.
 --              Stores 11 built-in standard root categories (is_custom = FALSE,
---              parent_category_id IS NULL, is_active = TRUE, semantic code) and
+--              parent_category_id IS NULL, semantic code) and
 --              clinic-defined custom subcategories (is_custom = TRUE, nested
 --              directly under a standard root, code IS NULL).
 -- =============================================================================
@@ -12,13 +12,12 @@ CREATE TABLE service_categories (
 
     -- Category Identity & Hierarchy
     -- code is populated only for the 11 standard root categories; custom subcategories store NULL.
-    -- is_custom, is_active, and display_order defaults are owned by the seed/application layer.
+    -- is_custom and display_order defaults are owned by the seed/application layer.
     code VARCHAR(30) NULL,
     name VARCHAR(150) NOT NULL,
     description TEXT NULL,
     parent_category_id BIGINT NULL REFERENCES service_categories(id) ON DELETE RESTRICT,
     is_custom BOOLEAN NOT NULL,
-    is_active BOOLEAN NOT NULL,
     display_order SMALLINT NOT NULL,
 
     -- Audit Timestamps
@@ -36,7 +35,6 @@ CREATE TABLE service_categories (
         (
             is_custom = FALSE
             AND parent_category_id IS NULL
-            AND is_active = TRUE
             AND code IN (
                 'CONSULTATION',
                 'HEALTH_CHECK',
