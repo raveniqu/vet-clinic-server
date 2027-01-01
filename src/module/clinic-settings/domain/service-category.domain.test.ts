@@ -1,7 +1,13 @@
 import { describe, expect, test } from "bun:test"
 
 import { DomainValidationError } from "src/core/errors"
-import { MAX_REORDERABLE_SERVICE_CATEGORIES, ServiceCategory, type ServiceCategoryDbSnapshot } from "./service-category.domain"
+import {
+	MAX_REORDERABLE_SERVICE_CATEGORIES,
+	ServiceCategory,
+	type ServiceCategoryDbSnapshot,
+	type ServiceCategoryRecord,
+	buildServiceCategoryTree,
+} from "./service-category.domain"
 
 function makeRootSnapshot(overrides?: Partial<ServiceCategoryDbSnapshot>): ServiceCategoryDbSnapshot {
 	return {
@@ -11,7 +17,6 @@ function makeRootSnapshot(overrides?: Partial<ServiceCategoryDbSnapshot>): Servi
 		description: "ตรวจอาการเจ็บป่วยทั่วไป",
 		parentCategoryId: null,
 		isCustom: false,
-		isActive: true,
 		displayOrder: 10,
 		...overrides,
 	}
@@ -25,7 +30,6 @@ function makeCustomSnapshot(overrides?: Partial<ServiceCategoryDbSnapshot>): Ser
 		description: "โปรแกรมสำหรับแมวอายุ 7 ปีขึ้นไป",
 		parentCategoryId: 2,
 		isCustom: true,
-		isActive: true,
 		displayOrder: 25,
 		...overrides,
 	}
@@ -50,16 +54,14 @@ describe("ServiceCategory", () => {
 					description: "ตรวจเช็คราและภูมิแพ้",
 					parentCategoryId: 1,
 					isCustom: true,
-					isActive: true,
 				})
 			})
 
-			test("coerces blank description to null and preserves explicit optional values", () => {
+			test("coerces blank description to null", () => {
 				const result = ServiceCategory.validateCreate({
 					name: "กายภาพบำบัด",
 					description: "   ",
 					parentCategoryId: 4,
-					isActive: false,
 				})
 
 				expect(result.isOk()).toBe(true)
@@ -71,7 +73,6 @@ describe("ServiceCategory", () => {
 					description: null,
 					parentCategoryId: 4,
 					isCustom: true,
-					isActive: false,
 				})
 			})
 
@@ -212,13 +213,12 @@ describe("ServiceCategory", () => {
 
 	describe("validateUpdate & validateUpdateAgainstParent", () => {
 		describe("Happy cases", () => {
-			test("allows editing name and description on standard root with null parent and isActive true", () => {
+			test("allows editing name and description on standard root with null parent", () => {
 				const root = ServiceCategory.fromServiceCategoryDb(makeRootSnapshot())
 				const validated = ServiceCategory.validateUpdate({
 					name: "  ตรวจทั่วไปและปรึกษา  ",
 					description: "   ",
 					parentCategoryId: null,
-					isActive: true,
 				})
 				expect(validated.isOk()).toBe(true)
 				if (validated.isErr()) {
@@ -230,13 +230,12 @@ describe("ServiceCategory", () => {
 				expect(validated.value.description).toBeNull()
 			})
 
-			test("allows custom subcategory reparenting to standard root and deactivating", () => {
+			test("allows custom subcategory reparenting to standard root", () => {
 				const custom = ServiceCategory.fromServiceCategoryDb(makeCustomSnapshot())
 				const validated = ServiceCategory.validateUpdate({
 					name: "ตรวจสุขภาพแมวสูงวัย",
 					description: null,
 					parentCategoryId: 1,
-					isActive: false,
 				})
 				expect(validated.isOk()).toBe(true)
 				if (validated.isErr()) {
@@ -255,7 +254,6 @@ describe("ServiceCategory", () => {
 					name: root.name,
 					description: root.description,
 					parentCategoryId: 2,
-					isActive: true,
 				})
 				expect(validated.isOk()).toBe(true)
 				if (validated.isErr()) {
@@ -270,34 +268,12 @@ describe("ServiceCategory", () => {
 				}
 			})
 
-			test("rejects deactivating standard root", () => {
-				const root = ServiceCategory.fromServiceCategoryDb(makeRootSnapshot())
-				const validated = ServiceCategory.validateUpdate({
-					name: root.name,
-					description: root.description,
-					parentCategoryId: null,
-					isActive: false,
-				})
-				expect(validated.isOk()).toBe(true)
-				if (validated.isErr()) {
-					return
-				}
-
-				const result = root.validateUpdateAgainstParent(validated.value, null)
-				expect(result.isErr()).toBe(true)
-				if (result.isErr()) {
-					expect(result.error).toBeInstanceOf(DomainValidationError)
-					expect(result.error.message).toBe("Standard root category cannot be deactivated.")
-				}
-			})
-
 			test("rejects null parentCategoryId on custom subcategory", () => {
 				const custom = ServiceCategory.fromServiceCategoryDb(makeCustomSnapshot())
 				const validated = ServiceCategory.validateUpdate({
 					name: custom.name,
 					description: custom.description,
 					parentCategoryId: null,
-					isActive: true,
 				})
 				expect(validated.isOk()).toBe(true)
 				if (validated.isErr()) {
@@ -318,7 +294,6 @@ describe("ServiceCategory", () => {
 					name: custom.name,
 					description: custom.description,
 					parentCategoryId: 20,
-					isActive: true,
 				})
 				expect(validated.isOk()).toBe(true)
 				if (validated.isErr()) {
@@ -339,7 +314,6 @@ describe("ServiceCategory", () => {
 					name: custom.name,
 					description: custom.description,
 					parentCategoryId: 21,
-					isActive: true,
 				})
 				expect(validated.isOk()).toBe(true)
 				if (validated.isErr()) {
@@ -356,6 +330,45 @@ describe("ServiceCategory", () => {
 		})
 	})
 
+	describe("validateDelete", () => {
+		describe("Happy cases", () => {
+			test("allows deleting a custom subcategory", () => {
+				const custom = ServiceCategory.fromServiceCategoryDb(makeCustomSnapshot())
+				expect(custom.validateDelete().isOk()).toBe(true)
+			})
+		})
+
+		describe("Unhappy cases", () => {
+			test("rejects standard root and malformed root-like snapshot with DomainValidationError", () => {
+				const root = ServiceCategory.fromServiceCategoryDb(makeRootSnapshot())
+				const rootErr = root.validateDelete()._unsafeUnwrapErr()
+				expect(rootErr).toBeInstanceOf(DomainValidationError)
+				expect(rootErr.message).toBe("Standard root service category cannot be deleted.")
+
+				const malformedRoot = ServiceCategory.fromServiceCategoryDb(makeCustomSnapshot({ parentCategoryId: null }))
+				expect(malformedRoot.validateDelete()._unsafeUnwrapErr()).toBeInstanceOf(DomainValidationError)
+			})
+		})
+	})
+
+	describe("buildServiceCategoryTree", () => {
+		describe("Happy cases", () => {
+			test("groups custom subcategories under their root while preserving input order and defaulting empty subcategories to []", () => {
+				const ts = { createdAt: "2026-01-01T00:00:00.000Z", updatedAt: "2026-01-01T00:00:00.000Z" }
+				const r1: ServiceCategoryRecord = { ...makeRootSnapshot({ id: 1, displayOrder: 10 }), ...ts }
+				const r2: ServiceCategoryRecord = { ...makeRootSnapshot({ id: 2, code: "HEALTH_CHECK", displayOrder: 20 }), ...ts }
+				const c1: ServiceCategoryRecord = { ...makeCustomSnapshot({ id: 20, parentCategoryId: 1, displayOrder: 10 }), ...ts }
+				const c2: ServiceCategoryRecord = { ...makeCustomSnapshot({ id: 21, parentCategoryId: 1, displayOrder: 20 }), ...ts }
+
+				const tree = buildServiceCategoryTree([c1, r1, r2, c2])
+				expect(tree).toEqual([
+					{ ...r1, subcategories: [c1, c2] },
+					{ ...r2, subcategories: [] },
+				])
+			})
+		})
+	})
+
 	describe("planUpdate", () => {
 		describe("Happy cases", () => {
 			test("returns hasChanges false when normalized values match snapshot", () => {
@@ -364,7 +377,6 @@ describe("ServiceCategory", () => {
 					name: custom.name,
 					description: custom.description,
 					parentCategoryId: custom.parentCategoryId,
-					isActive: custom.isActive,
 				})
 
 				expect(plan).toEqual({ hasChanges: false, changes: {} })
@@ -377,7 +389,6 @@ describe("ServiceCategory", () => {
 						name: custom.name,
 						description: null,
 						parentCategoryId: 1,
-						isActive: false,
 					},
 					custom.displayOrder
 				)
@@ -387,7 +398,6 @@ describe("ServiceCategory", () => {
 					changes: {
 						description: null,
 						parentCategoryId: 1,
-						isActive: false,
 					},
 				})
 
@@ -396,7 +406,6 @@ describe("ServiceCategory", () => {
 						name: custom.name,
 						description: custom.description,
 						parentCategoryId: 1,
-						isActive: custom.isActive,
 					},
 					40
 				)

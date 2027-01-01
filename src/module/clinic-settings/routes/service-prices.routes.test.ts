@@ -196,7 +196,7 @@ describe("service-prices routes", () => {
 
 	describe("POST /api/v1/clinic-settings/service-prices", () => {
 		describe("Happy cases", () => {
-			test("returns 201 Created with Location header and flat price object", async () => {
+			test("returns 201 Created with Location header and ID-only { id } payload", async () => {
 				const captured: CreateServicePriceRequest[] = []
 				const app = makeTestApp({
 					createService: {
@@ -210,9 +210,7 @@ describe("service-prices routes", () => {
 				const res = await app.handle(jsonRequest("POST", "/api/v1/clinic-settings/service-prices", { ...validCreateBody, auto_close_active_overlap: false }))
 				expect(res.status).toBe(201)
 				expect(res.headers.get("location")).toBe("/api/v1/clinic-settings/service-prices/101")
-				const body = (await res.json()) as { id: number; unit_price: number }
-				expect(body.id).toBe(101)
-				expect(body.unit_price).toBe(450.5)
+				expect(await res.json()).toEqual({ id: 101 })
 				expect(captured[0]?.autoCloseActiveOverlap).toBe(false)
 			})
 		})

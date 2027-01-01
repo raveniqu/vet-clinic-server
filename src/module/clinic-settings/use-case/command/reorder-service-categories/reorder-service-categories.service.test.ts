@@ -19,7 +19,6 @@ const root1: ServiceCategoryDbSnapshot = {
 	description: null,
 	parentCategoryId: null,
 	isCustom: false,
-	isActive: true,
 	displayOrder: 10,
 }
 
@@ -30,7 +29,6 @@ const root2: ServiceCategoryDbSnapshot = {
 	description: null,
 	parentCategoryId: null,
 	isCustom: false,
-	isActive: true,
 	displayOrder: 20,
 }
 
@@ -41,7 +39,6 @@ const sub1: ServiceCategoryDbSnapshot = {
 	description: null,
 	parentCategoryId: 1,
 	isCustom: true,
-	isActive: true,
 	displayOrder: 10,
 }
 
@@ -52,7 +49,6 @@ const sub2: ServiceCategoryDbSnapshot = {
 	description: null,
 	parentCategoryId: 1,
 	isCustom: true,
-	isActive: true,
 	displayOrder: 20,
 }
 
@@ -86,6 +82,9 @@ function makeFakeUow(repoOverrides?: Partial<ServiceCategoryRepository>) {
 		async findMaxDisplayOrderByParent() {
 			throw new Error("unused")
 		},
+		async hasLinkedServiceCatalogs() {
+			throw new Error("unused")
+		},
 		async create() {
 			throw new Error("unused")
 		},
@@ -94,6 +93,9 @@ function makeFakeUow(repoOverrides?: Partial<ServiceCategoryRepository>) {
 		},
 		async applyDisplayOrders() {
 			return ok(undefined)
+		},
+		async deleteById() {
+			throw new Error("unused")
 		},
 		...repoOverrides,
 	}

@@ -8,13 +8,12 @@ export const MAX_SERVICE_CATEGORY_DISPLAY_ORDER = 32767
 export const SERVICE_CATEGORY_DISPLAY_ORDER_STEP = 10
 // floor(32767 / 10) keeps reordered targets (index + 1) * 10 within SMALLINT max.
 export const MAX_REORDERABLE_SERVICE_CATEGORIES = 3276
-export const DEFAULT_SERVICE_CATEGORY_IS_ACTIVE = true
+export const SERVICE_CATEGORY_LINKED_CATALOG_MESSAGE = "Service category cannot be deleted because it is used by one or more service catalogs."
 
 export type CreateServiceCategoryInput = {
 	readonly name: string
 	readonly description?: string | null
 	readonly parentCategoryId: number
-	readonly isActive?: boolean
 }
 
 export type ValidatedCreateServiceCategoryData = {
@@ -22,7 +21,6 @@ export type ValidatedCreateServiceCategoryData = {
 	readonly description: string | null
 	readonly parentCategoryId: number
 	readonly isCustom: true
-	readonly isActive: boolean
 }
 
 export type NormalizedNewServiceCategoryData = ValidatedCreateServiceCategoryData & {
@@ -33,14 +31,12 @@ export type UpdateServiceCategoryInput = {
 	readonly name: string
 	readonly description: string | null
 	readonly parentCategoryId: number | null
-	readonly isActive: boolean
 }
 
 export type NormalizedUpdateServiceCategoryData = {
 	readonly name: string
 	readonly description: string | null
 	readonly parentCategoryId: number | null
-	readonly isActive: boolean
 }
 
 export type ReorderServiceCategoriesInput = {
@@ -60,7 +56,6 @@ export type ServiceCategoryDbSnapshot = {
 	readonly description: string | null
 	readonly parentCategoryId: number | null
 	readonly isCustom: boolean
-	readonly isActive: boolean
 	readonly displayOrder: number
 }
 
@@ -69,11 +64,14 @@ export type ServiceCategoryRecord = ServiceCategoryDbSnapshot & {
 	readonly updatedAt: string
 }
 
+export type ServiceCategoryTreeNode = ServiceCategoryRecord & {
+	readonly subcategories: readonly ServiceCategoryRecord[]
+}
+
 export type ServiceCategoryColumnChanges = {
 	name?: string
 	description?: string | null
 	parentCategoryId?: number | null
-	isActive?: boolean
 	displayOrder?: number
 }
 
@@ -89,7 +87,6 @@ export class ServiceCategory {
 	readonly description: string | null
 	readonly parentCategoryId: number | null
 	readonly isCustom: boolean
-	readonly isActive: boolean
 	readonly displayOrder: number
 
 	private constructor(snapshot: ServiceCategoryDbSnapshot) {
@@ -99,7 +96,6 @@ export class ServiceCategory {
 		this.description = snapshot.description
 		this.parentCategoryId = snapshot.parentCategoryId
 		this.isCustom = snapshot.isCustom
-		this.isActive = snapshot.isActive
 		this.displayOrder = snapshot.displayOrder
 	}
 
@@ -128,7 +124,6 @@ export class ServiceCategory {
 			description: description.value,
 			parentCategoryId: parentCategoryId.value,
 			isCustom: true,
-			isActive: input.isActive ?? DEFAULT_SERVICE_CATEGORY_IS_ACTIVE,
 		})
 	}
 
@@ -176,7 +171,6 @@ export class ServiceCategory {
 			name: name.value,
 			description: description.value,
 			parentCategoryId: parentCategoryId,
-			isActive: input.isActive,
 		})
 	}
 
@@ -258,9 +252,6 @@ export class ServiceCategory {
 			if (next.parentCategoryId !== null) {
 				return err(new DomainValidationError("Standard root category cannot have a parent category."))
 			}
-			if (!next.isActive) {
-				return err(new DomainValidationError("Standard root category cannot be deactivated."))
-			}
 			return ok(undefined)
 		}
 
@@ -277,6 +268,13 @@ export class ServiceCategory {
 		return ok(undefined)
 	}
 
+	validateDelete(): Result<void, DomainValidationError> {
+		if (!this.isCustom || this.parentCategoryId === null) {
+			return err(new DomainValidationError("Standard root service category cannot be deleted."))
+		}
+		return ok(undefined)
+	}
+
 	planUpdate(next: NormalizedUpdateServiceCategoryData, nextDisplayOrder?: number): ServiceCategoryUpdatePlan {
 		const changes: ServiceCategoryColumnChanges = {}
 
@@ -289,9 +287,6 @@ export class ServiceCategory {
 		if (next.parentCategoryId !== this.parentCategoryId) {
 			changes.parentCategoryId = next.parentCategoryId
 		}
-		if (next.isActive !== this.isActive) {
-			changes.isActive = next.isActive
-		}
 		if (nextDisplayOrder !== undefined && nextDisplayOrder !== this.displayOrder) {
 			changes.displayOrder = nextDisplayOrder
 		}
@@ -301,6 +296,32 @@ export class ServiceCategory {
 			changes: changes,
 		}
 	}
+}
+
+export function buildServiceCategoryTree(records: readonly ServiceCategoryRecord[]): ServiceCategoryTreeNode[] {
+	const roots: ServiceCategoryRecord[] = []
+	const subcategoriesByParent = new Map<number, ServiceCategoryRecord[]>()
+
+	for (const record of records) {
+		if (record.parentCategoryId === null) {
+			roots.push(record)
+			subcategoriesByParent.set(record.id, [])
+		}
+	}
+
+	for (const record of records) {
+		if (record.parentCategoryId !== null) {
+			const bucket = subcategoriesByParent.get(record.parentCategoryId)
+			if (bucket !== undefined) {
+				bucket.push(record)
+			}
+		}
+	}
+
+	return roots.map((root) => ({
+		...root,
+		subcategories: subcategoriesByParent.get(root.id) ?? [],
+	}))
 }
 
 function normalizeName(raw: string): Result<string, DomainValidationError> {

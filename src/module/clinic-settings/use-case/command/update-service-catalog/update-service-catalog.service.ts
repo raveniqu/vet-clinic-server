@@ -45,7 +45,7 @@ export class UpdateServiceCatalogService implements UpdateServiceCatalogUseCase 
 				return err(new NotFoundError("Service catalog not found."))
 			}
 
-			// Allow saving edits that keep an already-assigned inactive category; validate and lock only on reassignment.
+			// Lock new category row only on reassignment so concurrent deletion cannot race the update.
 			if (validated.value.serviceCategoryId !== existingResult.value.serviceCategoryId) {
 				const categoryResult = await repos.serviceCategories.findByIdForUpdate(ctx, validated.value.serviceCategoryId)
 				if (categoryResult.isErr()) {
@@ -53,10 +53,6 @@ export class UpdateServiceCatalogService implements UpdateServiceCatalogUseCase 
 				}
 				if (categoryResult.value === null) {
 					return err(new NotFoundError("Service category not found."))
-				}
-				const categoryValidation = ServiceCatalog.validateCategoryForAssignment(categoryResult.value)
-				if (categoryValidation.isErr()) {
-					return err(categoryValidation.error)
 				}
 			}
 

@@ -1,7 +1,6 @@
 import { type Result, err, ok } from "neverthrow"
 
 import { DomainValidationError } from "src/core/errors"
-import type { ServiceCategoryDbSnapshot } from "./service-category.domain"
 import { type CreateInitialServicePriceInput, type NormalizedNewServicePriceData, type ServicePriceRecord, validateInitialServicePrice } from "./service-price.domain"
 
 export const SERVICE_CATALOG_STATUSES = ["DRAFT", "ACTIVE", "SUSPENDED", "DISCONTINUED"] as const
@@ -172,13 +171,6 @@ export class ServiceCatalog {
 
 	static validateUpdate(input: UpdateServiceCatalogInput): Result<NormalizedUpdateServiceCatalogData, DomainValidationError> {
 		return validateCatalogFields(input)
-	}
-
-	static validateCategoryForAssignment(category: ServiceCategoryDbSnapshot): Result<void, DomainValidationError> {
-		if (!category.isActive) {
-			return err(new DomainValidationError("Service category must be active."))
-		}
-		return ok(undefined)
 	}
 
 	planUpdate(next: NormalizedUpdateServiceCatalogData): ServiceCatalogUpdatePlan {

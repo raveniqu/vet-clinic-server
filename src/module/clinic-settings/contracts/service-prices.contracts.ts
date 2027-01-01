@@ -48,6 +48,13 @@ export const PatchServicePriceBodySchema = t.Object(
 	{ additionalProperties: false }
 )
 
+export const CreatedServicePriceResponseSchema = t.Object(
+	{
+		id: t.Integer({ minimum: 1 }),
+	},
+	{ additionalProperties: false }
+)
+
 export const ListServicePricesResponseSchema = t.Object(
 	{
 		service_prices: t.Array(ServicePriceItemResponseSchema),
@@ -55,4 +62,5 @@ export const ListServicePricesResponseSchema = t.Object(
 	{ additionalProperties: false }
 )
 
+export type CreatedServicePriceResponse = typeof CreatedServicePriceResponseSchema.static
 export type ListServicePricesResponse = typeof ListServicePricesResponseSchema.static

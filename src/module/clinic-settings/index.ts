@@ -27,6 +27,7 @@ import { createServicePricesRoutes } from "./routes/service-prices.routes"
 import { CreateServiceCatalogService } from "./use-case/command/create-service-catalog/create-service-catalog.service"
 import { CreateServiceCategoryService } from "./use-case/command/create-service-category/create-service-category.service"
 import { CreateServicePriceService } from "./use-case/command/create-service-price/create-service-price.service"
+import { DeleteServiceCategoryService } from "./use-case/command/delete-service-category/delete-service-category.service"
 import { ReorderServiceCategoriesService } from "./use-case/command/reorder-service-categories/reorder-service-categories.service"
 import { TransitionServicePriceStatusService } from "./use-case/command/transition-service-price-status/transition-service-price-status.service"
 import { UpdateClinicBusinessHoursService } from "./use-case/command/update-clinic-business-hours/update-clinic-business-hours.service"
@@ -75,6 +76,7 @@ export function createClinicSettingsModule(deps: ClinicSettingsModuleDeps) {
 		createServiceCategoryService: new CreateServiceCategoryService(serviceCategoriesUow),
 		updateServiceCategoryService: new UpdateServiceCategoryService(serviceCategoriesUow),
 		reorderServiceCategoriesService: new ReorderServiceCategoriesService(serviceCategoriesUow),
+		deleteServiceCategoryService: new DeleteServiceCategoryService(serviceCategoriesUow),
 	})
 
 	const serviceCatalogsUow = new KyselyUnitOfWork<ServiceCatalogUnitOfWorkRepos>(deps.rwDb, (tx) => ({

@@ -2,9 +2,9 @@ import { getLogger } from "@logtape/logtape"
 import { Elysia } from "elysia"
 
 import { ConflictError, DomainValidationError, NotFoundError, RequestAbortedError } from "src/core/errors"
-import type { ServicePriceItemResponse } from "src/module/clinic-settings/contracts/service-catalogs.contracts"
 import {
 	CreateServicePriceBodySchema,
+	type CreatedServicePriceResponse,
 	ListServicePricesQuerySchema,
 	type ListServicePricesResponse,
 	PatchServicePriceBodySchema,
@@ -73,7 +73,7 @@ export function createServicePricesRoutes(deps: ServicePricesRoutesDeps) {
 		)
 		.post(
 			"/api/v1/clinic-settings/service-prices",
-			async ({ body, set, ctx }): Promise<ServicePriceItemResponse | ErrorResponseBody> => {
+			async ({ body, set, ctx }): Promise<CreatedServicePriceResponse | ErrorResponseBody> => {
 				const result = await deps.createServicePriceService.execute(ctx, {
 					serviceCatalogId: body.service_catalog_id,
 					unitPrice: body.unit_price,
@@ -84,11 +84,11 @@ export function createServicePricesRoutes(deps: ServicePricesRoutesDeps) {
 					autoCloseActiveOverlap: body.auto_close_active_overlap,
 				})
 
-				return result.match<ServicePriceItemResponse | ErrorResponseBody>(
+				return result.match<CreatedServicePriceResponse | ErrorResponseBody>(
 					(created) => {
 						set.status = 201
 						set.headers.location = `/api/v1/clinic-settings/service-prices/${created.id}`
-						return toServicePriceResponse(created)
+						return { id: created.id }
 					},
 					(error) => mapCommandError(error, "create_service_price", set)
 				)

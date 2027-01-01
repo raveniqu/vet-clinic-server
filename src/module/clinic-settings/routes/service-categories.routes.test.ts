@@ -3,7 +3,7 @@ import { err, ok } from "neverthrow"
 
 import { createApp } from "src/app"
 import { ConflictError, DomainValidationError, NotFoundError, RequestAbortedError, UnauthorizedError, UnexpectedError } from "src/core/errors"
-import type { ServiceCategoryRecord } from "src/module/clinic-settings/domain/service-category.domain"
+import type { ServiceCategoryRecord, ServiceCategoryTreeNode } from "src/module/clinic-settings/domain/service-category.domain"
 import { createClinicSettingsRoutes } from "src/module/clinic-settings/routes"
 import { createClinicBusinessHoursRoutes } from "src/module/clinic-settings/routes/clinic-business-hours.routes"
 import { createClinicProfileRoutes } from "src/module/clinic-settings/routes/clinic-profile.routes"
@@ -12,6 +12,10 @@ import type {
 	CreateServiceCategoryRequest,
 	CreateServiceCategoryUseCase,
 } from "src/module/clinic-settings/use-case/command/create-service-category/create-service-category.service"
+import type {
+	DeleteServiceCategoryRequest,
+	DeleteServiceCategoryUseCase,
+} from "src/module/clinic-settings/use-case/command/delete-service-category/delete-service-category.service"
 import type {
 	ReorderServiceCategoriesRequest,
 	ReorderServiceCategoriesUseCase,
@@ -24,7 +28,7 @@ import type {
 } from "src/module/clinic-settings/use-case/command/update-service-category/update-service-category.service"
 import type { GetClinicBusinessHoursUseCase } from "src/module/clinic-settings/use-case/query/get-clinic-business-hours/get-clinic-business-hours.service"
 import type { GetClinicProfileUseCase } from "src/module/clinic-settings/use-case/query/get-clinic-profile/get-clinic-profile.service"
-import type { ListServiceCategoriesRequest, ListServiceCategoriesUseCase } from "src/module/clinic-settings/use-case/query/list-service-categories/list-service-categories.service"
+import type { ListServiceCategoriesUseCase } from "src/module/clinic-settings/use-case/query/list-service-categories/list-service-categories.service"
 import type { AuthGuardDeps } from "src/shared/http/auth-plugin"
 import { unusedServiceCatalogsRoutes, unusedServicePricesRoutes } from "./clinic-settings-routes.test-helper"
 
@@ -35,7 +39,6 @@ const sampleCategory: ServiceCategoryRecord = {
 	description: "ตรวจอาการเจ็บป่วยทั่วไป",
 	parentCategoryId: null,
 	isCustom: false,
-	isActive: true,
 	displayOrder: 10,
 	createdAt: "2026-01-01T00:00:00.000Z",
 	updatedAt: "2026-01-01T00:00:00.000Z",
@@ -48,10 +51,14 @@ const sampleCustomCategory: ServiceCategoryRecord = {
 	description: "ตรวจผิวหนังและภูมิแพ้",
 	parentCategoryId: 1,
 	isCustom: true,
-	isActive: true,
 	displayOrder: 15,
 	createdAt: "2026-01-02T00:00:00.000Z",
 	updatedAt: "2026-01-02T00:00:00.000Z",
+}
+
+const sampleTreeNode: ServiceCategoryTreeNode = {
+	...sampleCategory,
+	subcategories: [sampleCustomCategory],
 }
 
 const unusedProfileGetService: GetClinicProfileUseCase = {
@@ -77,7 +84,7 @@ const unusedBusinessHoursUpdateService: UpdateClinicBusinessHoursUseCase = {
 
 const defaultListService: ListServiceCategoriesUseCase = {
 	async execute() {
-		return ok([sampleCategory])
+		return ok([sampleTreeNode])
 	},
 }
 const defaultCreateService: CreateServiceCategoryUseCase = {
@@ -95,12 +102,18 @@ const defaultReorderService: ReorderServiceCategoriesUseCase = {
 		return ok(undefined)
 	},
 }
+const defaultDeleteService: DeleteServiceCategoryUseCase = {
+	async execute() {
+		return ok(undefined)
+	},
+}
 
 function makeTestApp(options: {
 	readonly listService?: ListServiceCategoriesUseCase
 	readonly createService?: CreateServiceCategoryUseCase
 	readonly updateService?: UpdateServiceCategoryUseCase
 	readonly reorderService?: ReorderServiceCategoriesUseCase
+	readonly deleteService?: DeleteServiceCategoryUseCase
 	readonly authGuard?: AuthGuardDeps
 }) {
 	return createApp({
@@ -121,6 +134,7 @@ function makeTestApp(options: {
 				createServiceCategoryService: options.createService ?? defaultCreateService,
 				updateServiceCategoryService: options.updateService ?? defaultUpdateService,
 				reorderServiceCategoriesService: options.reorderService ?? defaultReorderService,
+				deleteServiceCategoryService: options.deleteService ?? defaultDeleteService,
 			}),
 			serviceCatalogsRoutes: unusedServiceCatalogsRoutes,
 			servicePricesRoutes: unusedServicePricesRoutes,
@@ -161,30 +175,40 @@ function makePatchReorderRequest(body: unknown, headers: Record<string, string> 
 	})
 }
 
+function makeDeleteRequest(id: string, headers: Record<string, string> = {}): Request {
+	return new Request(`http://localhost/api/v1/clinic-settings/service-categories/${id}`, {
+		method: "DELETE",
+		headers: headers,
+	})
+}
+
 const validUpdateBody = {
 	name: "คลินิกโรคผิวหนัง",
 	description: "ตรวจผิวหนังและภูมิแพ้",
 	parent_category_id: 1,
-	is_active: true,
 }
 
 describe("service-categories routes", () => {
 	describe("GET /api/v1/clinic-settings/service-categories", () => {
 		describe("Happy cases", () => {
-			test("returns 200 wrapped list and forwards is_active=null when omitted", async () => {
-				const received: ListServiceCategoriesRequest[] = []
+			test("returns 200 2-level nested tree without is_active", async () => {
+				const emptyRoot: ServiceCategoryTreeNode = {
+					...sampleCategory,
+					id: 2,
+					code: "HEALTH_CHECK",
+					displayOrder: 20,
+					subcategories: [],
+				}
 				const app = makeTestApp({
 					listService: {
-						async execute(_ctx, req) {
-							received.push(req)
-							return ok([sampleCategory, sampleCustomCategory])
+						async execute() {
+							return ok([sampleTreeNode, emptyRoot])
 						},
 					},
 				})
 
 				const res = await app.handle(new Request("http://localhost/api/v1/clinic-settings/service-categories"))
 				expect(res.status).toBe(200)
-				expect(received).toEqual([{ isActive: null }])
 				expect(await res.json()).toEqual({
 					service_categories: [
 						{
@@ -194,56 +218,41 @@ describe("service-categories routes", () => {
 							description: "ตรวจอาการเจ็บป่วยทั่วไป",
 							parent_category_id: null,
 							is_custom: false,
-							is_active: true,
 							display_order: 10,
 							created_at: "2026-01-01T00:00:00.000Z",
 							updated_at: "2026-01-01T00:00:00.000Z",
+							subcategories: [
+								{
+									id: 12,
+									code: null,
+									name: "คลินิกโรคผิวหนัง",
+									description: "ตรวจผิวหนังและภูมิแพ้",
+									parent_category_id: 1,
+									is_custom: true,
+									display_order: 15,
+									created_at: "2026-01-02T00:00:00.000Z",
+									updated_at: "2026-01-02T00:00:00.000Z",
+								},
+							],
 						},
 						{
-							id: 12,
-							code: null,
-							name: "คลินิกโรคผิวหนัง",
-							description: "ตรวจผิวหนังและภูมิแพ้",
-							parent_category_id: 1,
-							is_custom: true,
-							is_active: true,
-							display_order: 15,
-							created_at: "2026-01-02T00:00:00.000Z",
-							updated_at: "2026-01-02T00:00:00.000Z",
+							id: 2,
+							code: "HEALTH_CHECK",
+							name: "บริการตรวจและให้คำปรึกษา",
+							description: "ตรวจอาการเจ็บป่วยทั่วไป",
+							parent_category_id: null,
+							is_custom: false,
+							display_order: 20,
+							created_at: "2026-01-01T00:00:00.000Z",
+							updated_at: "2026-01-01T00:00:00.000Z",
+							subcategories: [],
 						},
 					],
 				})
 			})
-
-			test("forwards is_active=true and is_active=false query filters", async () => {
-				const received: ListServiceCategoriesRequest[] = []
-				const app = makeTestApp({
-					listService: {
-						async execute(_ctx, req) {
-							received.push(req)
-							return ok([])
-						},
-					},
-				})
-
-				const resTrue = await app.handle(new Request("http://localhost/api/v1/clinic-settings/service-categories?is_active=true"))
-				const resFalse = await app.handle(new Request("http://localhost/api/v1/clinic-settings/service-categories?is_active=false"))
-				expect(resTrue.status).toBe(200)
-				expect(resFalse.status).toBe(200)
-				expect(received).toEqual([{ isActive: true }, { isActive: false }])
-			})
 		})
 
 		describe("Unhappy cases", () => {
-			test("returns 400 on invalid is_active query value or unknown query key", async () => {
-				const app = makeTestApp({})
-
-				for (const qs of ["?is_active=1", "?is_active=yes", "?is_active=TRUE", "?is_active=", "?unknown=1"]) {
-					const res = await app.handle(new Request(`http://localhost/api/v1/clinic-settings/service-categories${qs}`))
-					expect(res.status).toBe(400)
-				}
-			})
-
 			test("enforces auth guard when auth mode is enforced", async () => {
 				const app = makeTestApp({
 					authGuard: {
@@ -296,7 +305,7 @@ describe("service-categories routes", () => {
 
 	describe("POST /api/v1/clinic-settings/service-categories", () => {
 		describe("Happy cases", () => {
-			test("returns 201 flat category object and Location header", async () => {
+			test("returns 201 ID-only object and Location header", async () => {
 				const received: CreateServiceCategoryRequest[] = []
 				const app = makeTestApp({
 					createService: {
@@ -312,7 +321,6 @@ describe("service-categories routes", () => {
 						name: "คลินิกโรคผิวหนัง",
 						description: "   ",
 						parent_category_id: 1,
-						is_active: true,
 					})
 				)
 				expect(res.status).toBe(201)
@@ -322,30 +330,19 @@ describe("service-categories routes", () => {
 						name: "คลินิกโรคผิวหนัง",
 						description: "   ",
 						parentCategoryId: 1,
-						isActive: true,
 					},
 				])
-				expect(await res.json()).toEqual({
-					id: 12,
-					code: null,
-					name: "คลินิกโรคผิวหนัง",
-					description: "ตรวจผิวหนังและภูมิแพ้",
-					parent_category_id: 1,
-					is_custom: true,
-					is_active: true,
-					display_order: 15,
-					created_at: "2026-01-02T00:00:00.000Z",
-					updated_at: "2026-01-02T00:00:00.000Z",
-				})
+				expect(await res.json()).toEqual({ id: 12 })
 			})
 		})
 
 		describe("Unhappy cases", () => {
-			test("returns 400 on extra unknown field, removed display_order, string-typed integers, or missing parent_category_id", async () => {
+			test("returns 400 on extra unknown field, removed is_active/display_order, string-typed integers, or missing parent_category_id", async () => {
 				const app = makeTestApp({})
 
 				const badPayloads = [
 					{ name: "X", parent_category_id: 1, extra: "nope" },
+					{ name: "X", parent_category_id: 1, is_active: true },
 					{ name: "X", parent_category_id: "1" },
 					{ name: "X", parent_category_id: 1, display_order: 5 },
 					{ name: "X", parent_category_id: 1, display_order: "5" },
@@ -442,14 +439,13 @@ describe("service-categories routes", () => {
 						name: "คลินิกโรคผิวหนัง",
 						description: "ตรวจผิวหนังและภูมิแพ้",
 						parentCategoryId: 1,
-						isActive: true,
 					},
 				])
 			})
 		})
 
 		describe("Unhappy cases", () => {
-			test("returns 400 on invalid path id, missing required key, removed display_order, string-typed int, or unknown extra field", async () => {
+			test("returns 400 on invalid path id, missing required key, removed is_active/display_order, string-typed int, or unknown extra field", async () => {
 				const app = makeTestApp({})
 
 				for (const badId of ["0", "-1", "01", "abc", "1.5"]) {
@@ -460,6 +456,7 @@ describe("service-categories routes", () => {
 				const { description: _omitDesc, ...missingDesc } = validUpdateBody
 				const badBodies = [
 					missingDesc,
+					{ ...validUpdateBody, is_active: true },
 					{ ...validUpdateBody, parent_category_id: "1" },
 					{ ...validUpdateBody, display_order: 15 },
 					{ ...validUpdateBody, display_order: "15" },
@@ -496,11 +493,11 @@ describe("service-categories routes", () => {
 				const app422 = makeTestApp({
 					updateService: {
 						async execute() {
-							return err(new DomainValidationError("Standard root category cannot be deactivated."))
+							return err(new DomainValidationError("Standard root category cannot have a parent category."))
 						},
 					},
 				})
-				const res422 = await app422.handle(makePutRequest("1", { ...validUpdateBody, parent_category_id: null, is_active: false }))
+				const res422 = await app422.handle(makePutRequest("1", { ...validUpdateBody, parent_category_id: 2 }))
 				expect(res422.status).toBe(422)
 			})
 		})
@@ -622,6 +619,105 @@ describe("service-categories routes", () => {
 					},
 				})
 				const res500 = await appFail.handle(makePatchReorderRequest({ parent_category_id: null, sorted_ids: [1] }))
+				expect(res500.status).toBe(500)
+				expect(await res500.json()).toEqual({ error_message: "Internal Server Error" })
+			})
+		})
+	})
+
+	describe("DELETE /api/v1/clinic-settings/service-categories/:id", () => {
+		describe("Happy cases", () => {
+			test("returns 204 and forwards parsed id", async () => {
+				const received: DeleteServiceCategoryRequest[] = []
+				const app = makeTestApp({
+					deleteService: {
+						async execute(_ctx, req) {
+							received.push(req)
+							return ok(undefined)
+						},
+					},
+				})
+
+				const res = await app.handle(makeDeleteRequest("12"))
+				expect(res.status).toBe(204)
+				expect(await res.text()).toBe("")
+				expect(received).toEqual([{ id: 12 }])
+			})
+		})
+
+		describe("Unhappy cases", () => {
+			test("returns 400 on non-canonical or non-positive path id", async () => {
+				const app = makeTestApp({})
+				for (const badId of ["0", "-1", "01", "abc", "1.5"]) {
+					const res = await app.handle(makeDeleteRequest(badId))
+					expect(res.status).toBe(400)
+				}
+			})
+
+			test("maps 404, 422, and 409 errors verbatim", async () => {
+				const app404 = makeTestApp({
+					deleteService: {
+						async execute() {
+							return err(new NotFoundError("Service category not found."))
+						},
+					},
+				})
+				const res404 = await app404.handle(makeDeleteRequest("999"))
+				expect(res404.status).toBe(404)
+				expect(await res404.json()).toEqual({ error_message: "Service category not found." })
+
+				const app422 = makeTestApp({
+					deleteService: {
+						async execute() {
+							return err(new DomainValidationError("Standard root service category cannot be deleted."))
+						},
+					},
+				})
+				const res422 = await app422.handle(makeDeleteRequest("1"))
+				expect(res422.status).toBe(422)
+				expect(await res422.json()).toEqual({ error_message: "Standard root service category cannot be deleted." })
+
+				const app409 = makeTestApp({
+					deleteService: {
+						async execute() {
+							return err(
+								new ConflictError(
+									"Service category cannot be deleted because it is used by one or more service catalogs.",
+									"service_catalogs_service_category_id_fkey"
+								)
+							)
+						},
+					},
+				})
+				const res409 = await app409.handle(makeDeleteRequest("12"))
+				expect(res409.status).toBe(409)
+				expect(await res409.json()).toEqual({
+					error_message: "Service category cannot be deleted because it is used by one or more service catalogs.",
+				})
+			})
+		})
+
+		describe("Exception cases", () => {
+			test("returns 499 on abort and 500 without leaking reason on unexpected error", async () => {
+				const appAbort = makeTestApp({
+					deleteService: {
+						async execute() {
+							return err(new RequestAbortedError("aborted", null))
+						},
+					},
+				})
+				const res499 = await appAbort.handle(makeDeleteRequest("12"))
+				expect(res499.status).toBe(499)
+				expect(await res499.json()).toEqual({ error_message: "Client disconnected" })
+
+				const appFail = makeTestApp({
+					deleteService: {
+						async execute() {
+							return err(new UnexpectedError("pg detail leak", null))
+						},
+					},
+				})
+				const res500 = await appFail.handle(makeDeleteRequest("12"))
 				expect(res500.status).toBe(500)
 				expect(await res500.json()).toEqual({ error_message: "Internal Server Error" })
 			})
