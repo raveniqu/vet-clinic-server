@@ -163,7 +163,6 @@ export interface ServiceCategories {
   description: string | null;
   display_order: number;
   id: Generated<Int8>;
-  is_active: boolean;
   is_custom: boolean;
   name: string;
   parent_category_id: Int8 | null;

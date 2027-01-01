@@ -186,55 +186,6 @@ describe("ServiceCatalog domain", () => {
 		})
 	})
 
-	describe("validateCategoryForAssignment", () => {
-		describe("Happy cases", () => {
-			test("allows active categories (both standard root and custom subcategory)", () => {
-				expect(
-					ServiceCatalog.validateCategoryForAssignment({
-						id: 1,
-						code: "CONSULTATION",
-						name: "Root",
-						description: null,
-						parentCategoryId: null,
-						isCustom: false,
-						isActive: true,
-						displayOrder: 10,
-					}).isOk()
-				).toBe(true)
-
-				expect(
-					ServiceCatalog.validateCategoryForAssignment({
-						id: 12,
-						code: null,
-						name: "Custom",
-						description: null,
-						parentCategoryId: 1,
-						isCustom: true,
-						isActive: true,
-						displayOrder: 15,
-					}).isOk()
-				).toBe(true)
-			})
-		})
-
-		describe("Unhappy cases", () => {
-			test("rejects inactive category", () => {
-				const res = ServiceCatalog.validateCategoryForAssignment({
-					id: 12,
-					code: null,
-					name: "Retired",
-					description: null,
-					parentCategoryId: 1,
-					isCustom: true,
-					isActive: false,
-					displayOrder: 15,
-				})
-				expect(res.isErr()).toBe(true)
-				expect(res._unsafeUnwrapErr().message).toBe("Service category must be active.")
-			})
-		})
-	})
-
 	describe("planUpdate", () => {
 		describe("Happy cases", () => {
 			test("returns hasChanges=false when all fields match current snapshot", () => {

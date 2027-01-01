@@ -19,7 +19,6 @@ const rootCategory: ServiceCategoryDbSnapshot = {
 	description: "รายละเอียดเดิม",
 	parentCategoryId: null,
 	isCustom: false,
-	isActive: true,
 	displayOrder: 10,
 }
 
@@ -30,7 +29,6 @@ const otherRootCategory: ServiceCategoryDbSnapshot = {
 	description: null,
 	parentCategoryId: null,
 	isCustom: false,
-	isActive: true,
 	displayOrder: 20,
 }
 
@@ -41,7 +39,6 @@ const customCategory: ServiceCategoryDbSnapshot = {
 	description: "เฉพาะทาง",
 	parentCategoryId: 1,
 	isCustom: true,
-	isActive: true,
 	displayOrder: 15,
 }
 
@@ -52,7 +49,6 @@ const otherCustomCategory: ServiceCategoryDbSnapshot = {
 	description: null,
 	parentCategoryId: 1,
 	isCustom: true,
-	isActive: true,
 	displayOrder: 16,
 }
 
@@ -91,6 +87,9 @@ function makeFakeUow(repoOverrides?: Partial<ServiceCategoryRepository>) {
 		async findMaxDisplayOrderByParent() {
 			return ok(20)
 		},
+		async hasLinkedServiceCatalogs() {
+			throw new Error("unused")
+		},
 		async create() {
 			throw new Error("unused")
 		},
@@ -99,6 +98,9 @@ function makeFakeUow(repoOverrides?: Partial<ServiceCategoryRepository>) {
 		},
 		async applyDisplayOrders() {
 			return ok(undefined)
+		},
+		async deleteById() {
+			throw new Error("unused")
 		},
 		...repoOverrides,
 	}
@@ -139,7 +141,6 @@ describe("UpdateServiceCategoryService", () => {
 					name: "  ตรวจเฉพาะทาง  ",
 					description: "  เฉพาะทาง  ",
 					parentCategoryId: 1,
-					isActive: true,
 				})
 
 				expect(result.isOk()).toBe(true)
@@ -167,7 +168,6 @@ describe("UpdateServiceCategoryService", () => {
 					name: "ตรวจทั่วไปใหม่",
 					description: "   ",
 					parentCategoryId: null,
-					isActive: true,
 				})
 
 				expect(result.isOk()).toBe(true)
@@ -199,12 +199,11 @@ describe("UpdateServiceCategoryService", () => {
 					name: customCategory.name,
 					description: customCategory.description,
 					parentCategoryId: 2,
-					isActive: false,
 				})
 
 				expect(result.isOk()).toBe(true)
 				expect(lockCalls).toEqual([[20, 2]])
-				expect(recorded).toEqual([{ parentCategoryId: 2, isActive: false, displayOrder: 50 }])
+				expect(recorded).toEqual([{ parentCategoryId: 2, displayOrder: 50 }])
 			})
 		})
 
@@ -217,7 +216,6 @@ describe("UpdateServiceCategoryService", () => {
 					name: "X",
 					description: null,
 					parentCategoryId: 1,
-					isActive: true,
 				})
 
 				expect(result._unsafeUnwrapErr()).toBeInstanceOf(NotFoundError)
@@ -232,7 +230,6 @@ describe("UpdateServiceCategoryService", () => {
 					name: customCategory.name,
 					description: customCategory.description,
 					parentCategoryId: 999,
-					isActive: true,
 				})
 
 				expect(result._unsafeUnwrapErr()).toBeInstanceOf(NotFoundError)
@@ -249,21 +246,11 @@ describe("UpdateServiceCategoryService", () => {
 				})
 				const service = new UpdateServiceCategoryService(uow)
 
-				const deactivateRoot = await service.execute(makeCtx(new AbortController().signal), {
-					id: 1,
-					name: rootCategory.name,
-					description: rootCategory.description,
-					parentCategoryId: null,
-					isActive: false,
-				})
-				expect(deactivateRoot._unsafeUnwrapErr()).toBeInstanceOf(DomainValidationError)
-
 				const reparentRoot = await service.execute(makeCtx(new AbortController().signal), {
 					id: 1,
 					name: rootCategory.name,
 					description: rootCategory.description,
 					parentCategoryId: 2,
-					isActive: true,
 				})
 				expect(reparentRoot._unsafeUnwrapErr()).toBeInstanceOf(DomainValidationError)
 				expect(reparentRoot._unsafeUnwrapErr().message).toBe("Standard root category cannot have a parent category.")
@@ -273,7 +260,6 @@ describe("UpdateServiceCategoryService", () => {
 					name: customCategory.name,
 					description: customCategory.description,
 					parentCategoryId: null,
-					isActive: true,
 				})
 				expect(nullParentCustom._unsafeUnwrapErr()).toBeInstanceOf(DomainValidationError)
 
@@ -282,7 +268,6 @@ describe("UpdateServiceCategoryService", () => {
 					name: customCategory.name,
 					description: customCategory.description,
 					parentCategoryId: 20,
-					isActive: true,
 				})
 				expect(selfParent._unsafeUnwrapErr()).toBeInstanceOf(DomainValidationError)
 
@@ -291,7 +276,6 @@ describe("UpdateServiceCategoryService", () => {
 					name: customCategory.name,
 					description: customCategory.description,
 					parentCategoryId: 21,
-					isActive: true,
 				})
 				expect(customParent._unsafeUnwrapErr()).toBeInstanceOf(DomainValidationError)
 				expect(customParent._unsafeUnwrapErr().message).toBe("Parent category must be a standard root category.")
@@ -302,7 +286,6 @@ describe("UpdateServiceCategoryService", () => {
 					name: customCategory.name,
 					description: customCategory.description,
 					parentCategoryId: 2,
-					isActive: true,
 				})
 				expect(capOverflow._unsafeUnwrapErr()).toBeInstanceOf(DomainValidationError)
 				expect(maxOrderLookups).toBe(1)
@@ -320,7 +303,6 @@ describe("UpdateServiceCategoryService", () => {
 					name: "ชื่อซ้ำ",
 					description: customCategory.description,
 					parentCategoryId: 1,
-					isActive: true,
 				})
 
 				expect(result._unsafeUnwrapErr()).toBeInstanceOf(ConflictError)
@@ -338,7 +320,6 @@ describe("UpdateServiceCategoryService", () => {
 					name: customCategory.name,
 					description: customCategory.description,
 					parentCategoryId: 1,
-					isActive: true,
 				})
 
 				expect(result._unsafeUnwrapErr()).toBeInstanceOf(RequestAbortedError)
@@ -364,7 +345,6 @@ describe("UpdateServiceCategoryService", () => {
 					name: "ชื่อใหม่",
 					description: customCategory.description,
 					parentCategoryId: 1,
-					isActive: true,
 				})
 
 				expect(result._unsafeUnwrapErr()).toBeInstanceOf(RequestAbortedError)
@@ -383,7 +363,6 @@ describe("UpdateServiceCategoryService", () => {
 					name: "ชื่อใหม่",
 					description: customCategory.description,
 					parentCategoryId: 1,
-					isActive: true,
 				})
 
 				expect(result._unsafeUnwrapErr()).toBeInstanceOf(UnexpectedError)

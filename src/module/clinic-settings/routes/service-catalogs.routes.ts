@@ -12,7 +12,7 @@ import {
 	type ServicePriceItemResponse,
 	UpdateServiceCatalogBodySchema,
 } from "src/module/clinic-settings/contracts/service-catalogs.contracts"
-import type { ServiceCatalogRecord, ServiceCatalogWithInitialPriceRecord } from "src/module/clinic-settings/domain/service-catalog.domain"
+import type { ServiceCatalogRecord } from "src/module/clinic-settings/domain/service-catalog.domain"
 import type { ServicePriceRecord } from "src/module/clinic-settings/domain/service-price.domain"
 import type { CreateServiceCatalogUseCase } from "src/module/clinic-settings/use-case/command/create-service-catalog/create-service-catalog.service"
 import type { UpdateServiceCatalogUseCase } from "src/module/clinic-settings/use-case/command/update-service-catalog/update-service-catalog.service"
@@ -118,7 +118,10 @@ export function createServiceCatalogsRoutes(deps: ServiceCatalogsRoutesDeps) {
 					(created) => {
 						set.status = 201
 						set.headers.location = `/api/v1/clinic-settings/service-catalogs/${created.id}`
-						return toCreateServiceCatalogResponse(created)
+						return {
+							id: created.id,
+							initial_price_id: created.initialPrice.id,
+						}
 					},
 					(error) => mapCommandError(error, "create_service_catalog", set)
 				)
@@ -192,13 +195,6 @@ function toServiceCatalogResponse(item: ServiceCatalogRecord): ServiceCatalogIte
 		status: item.status,
 		created_at: item.createdAt,
 		updated_at: item.updatedAt,
-	}
-}
-
-function toCreateServiceCatalogResponse(item: ServiceCatalogWithInitialPriceRecord): CreateServiceCatalogResponse {
-	return {
-		...toServiceCatalogResponse(item),
-		initial_price: toServicePriceResponse(item.initialPrice),
 	}
 }
 

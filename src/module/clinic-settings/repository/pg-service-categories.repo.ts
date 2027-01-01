@@ -1,14 +1,15 @@
 import { type Transaction, sql } from "kysely"
 import { type Result, ResultAsync, err, ok } from "neverthrow"
 
-import { ConflictError, RequestAbortedError, UnexpectedError, mapPgError } from "src/core/errors"
+import { ConflictError, RequestAbortedError, UnexpectedError, mapPgError, readConstraintName } from "src/core/errors"
 import type { RequestContext } from "src/core/request-context"
-import type {
-	NormalizedNewServiceCategoryData,
-	ServiceCategoryColumnChanges,
-	ServiceCategoryDbSnapshot,
-	ServiceCategoryDisplayOrderUpdate,
-	ServiceCategoryRecord,
+import {
+	type NormalizedNewServiceCategoryData,
+	SERVICE_CATEGORY_LINKED_CATALOG_MESSAGE,
+	type ServiceCategoryColumnChanges,
+	type ServiceCategoryDbSnapshot,
+	type ServiceCategoryDisplayOrderUpdate,
+	type ServiceCategoryRecord,
 } from "src/module/clinic-settings/domain/service-category.domain"
 import type { ServiceCategoryReorderScope, ServiceCategoryRepository } from "src/module/clinic-settings/domain/service-category.repo"
 import type { DB } from "src/shared/db/generated/db"
@@ -22,6 +23,11 @@ import {
 
 const SERVICE_CATEGORY_CONFLICT_MESSAGES: Record<string, string> = {
 	uq_service_categories_name_lower: "A service category with this name already exists.",
+}
+
+const SERVICE_CATEGORY_FK_CONFLICT_MESSAGES: Record<string, string> = {
+	service_catalogs_service_category_id_fkey: SERVICE_CATEGORY_LINKED_CATALOG_MESSAGE,
+	service_categories_parent_category_id_fkey: "Service category cannot be deleted because it has child subcategories.",
 }
 
 export class PgServiceCategoriesRepository implements ServiceCategoryRepository {
@@ -179,6 +185,21 @@ export class PgServiceCategoriesRepository implements ServiceCategoryRepository 
 		return ok(result.value.display_order)
 	}
 
+	async hasLinkedServiceCatalogs(ctx: RequestContext, categoryId: number): Promise<Result<boolean, RequestAbortedError | UnexpectedError>> {
+		if (ctx.signal.aborted) {
+			return err(new RequestAbortedError("Request aborted", ctx.signal.reason))
+		}
+
+		const query = this.tx.selectFrom("service_catalogs").select("id").where("service_category_id", "=", String(categoryId)).limit(1).executeTakeFirst({ signal: ctx.signal })
+
+		const result = await ResultAsync.fromPromise(query, (error) => mapUnexpectedError(error, ctx.signal))
+		if (result.isErr()) {
+			return err(result.error)
+		}
+
+		return ok(result.value !== undefined)
+	}
+
 	async create(ctx: RequestContext, data: NormalizedNewServiceCategoryData): Promise<Result<ServiceCategoryRecord, ConflictError | RequestAbortedError | UnexpectedError>> {
 		if (ctx.signal.aborted) {
 			return err(new RequestAbortedError("Request aborted", ctx.signal.reason))
@@ -192,7 +213,6 @@ export class PgServiceCategoriesRepository implements ServiceCategoryRepository 
 				description: data.description,
 				parent_category_id: String(data.parentCategoryId),
 				is_custom: true,
-				is_active: data.isActive,
 				display_order: data.displayOrder,
 			})
 			.returning(SERVICE_CATEGORY_COLUMNS)
@@ -218,7 +238,6 @@ export class PgServiceCategoriesRepository implements ServiceCategoryRepository 
 			...(changes.name !== undefined ? { name: changes.name } : {}),
 			...(changes.description !== undefined ? { description: changes.description } : {}),
 			...(changes.parentCategoryId !== undefined ? { parent_category_id: changes.parentCategoryId === null ? null : String(changes.parentCategoryId) } : {}),
-			...(changes.isActive !== undefined ? { is_active: changes.isActive } : {}),
 			...(changes.displayOrder !== undefined ? { display_order: changes.displayOrder } : {}),
 			updated_at: sql<Date>`NOW()`,
 		}
@@ -264,6 +283,21 @@ export class PgServiceCategoriesRepository implements ServiceCategoryRepository 
 
 		return ok(undefined)
 	}
+
+	async deleteById(ctx: RequestContext, id: number): Promise<Result<void, ConflictError | RequestAbortedError | UnexpectedError>> {
+		if (ctx.signal.aborted) {
+			return err(new RequestAbortedError("Request aborted", ctx.signal.reason))
+		}
+
+		const query = this.tx.deleteFrom("service_categories").where("id", "=", String(id)).execute({ signal: ctx.signal })
+
+		const result = await ResultAsync.fromPromise(query, (error) => mapDeleteError(error, ctx.signal))
+		if (result.isErr()) {
+			return err(result.error)
+		}
+
+		return ok(undefined)
+	}
 }
 
 function mapSnapshots(rows: readonly ServiceCategorySnapshotRow[]): Result<readonly ServiceCategoryDbSnapshot[], UnexpectedError> {
@@ -298,5 +332,26 @@ function mapWriteError(error: unknown, signal: AbortSignal): ConflictError | Req
 		}
 		return new UnexpectedError(mapped.message, error)
 	}
+	return mapped instanceof UnexpectedError ? mapped : new UnexpectedError(mapped.message, error)
+}
+
+function mapDeleteError(error: unknown, signal: AbortSignal): ConflictError | RequestAbortedError | UnexpectedError {
+	if (signal.aborted) {
+		return new RequestAbortedError("Request aborted", error)
+	}
+	if (typeof error === "object" && error !== null) {
+		const record = error as { readonly code?: unknown; readonly constraint_name?: unknown; readonly constraint?: unknown }
+		// PostgreSQL raises 23001 (restrict_violation) for ON DELETE RESTRICT and 23503 for NO ACTION.
+		if (record.code === "23503" || record.code === "23001") {
+			const constraint = readConstraintName(record)
+			if (constraint !== null) {
+				const message = SERVICE_CATEGORY_FK_CONFLICT_MESSAGES[constraint]
+				if (message !== undefined) {
+					return new ConflictError(message, constraint)
+				}
+			}
+		}
+	}
+	const mapped = mapPgError(error)
 	return mapped instanceof UnexpectedError ? mapped : new UnexpectedError(mapped.message, error)
 }

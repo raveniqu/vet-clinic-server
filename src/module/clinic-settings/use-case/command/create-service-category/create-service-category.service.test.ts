@@ -19,7 +19,6 @@ const rootParent: ServiceCategoryDbSnapshot = {
 	description: null,
 	parentCategoryId: null,
 	isCustom: false,
-	isActive: true,
 	displayOrder: 10,
 }
 
@@ -30,7 +29,6 @@ const customParent: ServiceCategoryDbSnapshot = {
 	description: null,
 	parentCategoryId: 1,
 	isCustom: true,
-	isActive: true,
 	displayOrder: 15,
 }
 
@@ -41,7 +39,6 @@ const createdRecord: ServiceCategoryRecord = {
 	description: null,
 	parentCategoryId: 1,
 	isCustom: true,
-	isActive: true,
 	displayOrder: 10,
 	createdAt: "2026-01-01T00:00:00.000Z",
 	updatedAt: "2026-01-01T00:00:00.000Z",
@@ -68,6 +65,9 @@ function makeFakeUow(repoOverrides?: Partial<ServiceCategoryRepository>) {
 		async findMaxDisplayOrderByParent() {
 			return ok(null)
 		},
+		async hasLinkedServiceCatalogs() {
+			return ok(false)
+		},
 		async create() {
 			return ok(createdRecord)
 		},
@@ -75,6 +75,9 @@ function makeFakeUow(repoOverrides?: Partial<ServiceCategoryRepository>) {
 			return ok(undefined)
 		},
 		async applyDisplayOrders() {
+			return ok(undefined)
+		},
+		async deleteById() {
 			return ok(undefined)
 		},
 		...repoOverrides,
@@ -125,7 +128,6 @@ describe("CreateServiceCategoryService", () => {
 						description: null,
 						parentCategoryId: 1,
 						isCustom: true,
-						isActive: true,
 						displayOrder: 30,
 					},
 				])

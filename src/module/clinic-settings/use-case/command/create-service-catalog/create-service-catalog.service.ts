@@ -35,18 +35,13 @@ export class CreateServiceCatalogService implements CreateServiceCatalogUseCase 
 		}
 
 		const txResult = await this.uow.run<ServiceCatalogWithInitialPriceRecord, CreateServiceCatalogError>(async (repos) => {
-			// Lock category row so concurrent deactivation cannot slip past validation.
+			// Lock category row so concurrent deletion cannot slip past catalog insert.
 			const categoryResult = await repos.serviceCategories.findByIdForUpdate(ctx, validated.value.catalog.serviceCategoryId)
 			if (categoryResult.isErr()) {
 				return err(categoryResult.error)
 			}
 			if (categoryResult.value === null) {
 				return err(new NotFoundError("Service category not found."))
-			}
-
-			const categoryValidation = ServiceCatalog.validateCategoryForAssignment(categoryResult.value)
-			if (categoryValidation.isErr()) {
-				return err(categoryValidation.error)
 			}
 
 			if (ctx.signal.aborted) {

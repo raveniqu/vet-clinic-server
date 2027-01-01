@@ -3,7 +3,7 @@ import { resolve } from "node:path"
 import { sql } from "kysely"
 import postgres from "postgres"
 
-import { ConflictError, DomainValidationError, NotFoundError, RequestAbortedError, UnexpectedError } from "src/core/errors"
+import { ConflictError, NotFoundError, RequestAbortedError, UnexpectedError } from "src/core/errors"
 import type { RequestContext } from "src/core/request-context"
 import type { ServiceCatalogUnitOfWorkRepos } from "src/module/clinic-settings/domain/service-catalog.repo"
 import { PgServiceCatalogsReadRepository } from "src/module/clinic-settings/repository/pg-service-catalogs-read.repo"
@@ -46,8 +46,8 @@ describe("PgServiceCatalogs repositories (integration)", () => {
 	let updateService: UpdateServiceCatalogService
 	let rootCategoryId: number
 	let secondRootCategoryId: number
-	let activeCustomCategoryId: number
-	let inactiveCustomCategoryId: number
+	let customCategoryId: number
+	let secondCustomCategoryId: number
 
 	beforeAll(async () => {
 		pg = await startTestPostgres()
@@ -83,35 +83,33 @@ describe("PgServiceCatalogs repositories (integration)", () => {
 		rootCategoryId = Number(first.id)
 		secondRootCategoryId = Number(second.id)
 
-		const activeCustom = await pg.db
+		const firstCustom = await pg.db
 			.insertInto("service_categories")
 			.values({
 				code: null,
-				name: "Active Sub",
+				name: "Custom Sub A",
 				description: null,
 				parent_category_id: String(rootCategoryId),
 				is_custom: true,
-				is_active: true,
 				display_order: 1,
 			})
 			.returning("id")
 			.executeTakeFirstOrThrow()
-		activeCustomCategoryId = Number(activeCustom.id)
+		customCategoryId = Number(firstCustom.id)
 
-		const inactiveCustom = await pg.db
+		const secondCustom = await pg.db
 			.insertInto("service_categories")
 			.values({
 				code: null,
-				name: "Inactive Sub",
+				name: "Custom Sub B",
 				description: null,
 				parent_category_id: String(rootCategoryId),
 				is_custom: true,
-				is_active: false,
 				display_order: 2,
 			})
 			.returning("id")
 			.executeTakeFirstOrThrow()
-		inactiveCustomCategoryId = Number(inactiveCustom.id)
+		secondCustomCategoryId = Number(secondCustom.id)
 	})
 
 	describe("DDL constraints & foreign keys", () => {
@@ -305,7 +303,7 @@ describe("PgServiceCatalogs repositories (integration)", () => {
 				expect(dup._unsafeUnwrapErr().message).toBe("A service catalog with this name already exists in this category.")
 			})
 
-			test("rejects missing category with NotFoundError and inactive category with DomainValidationError", async () => {
+			test("rejects missing category with NotFoundError", async () => {
 				const missing = await createService.execute(makeCtx(new AbortController().signal), {
 					serviceName: "Missing Cat",
 					serviceCategoryId: 999999,
@@ -313,15 +311,6 @@ describe("PgServiceCatalogs repositories (integration)", () => {
 					initialPrice: { unitPrice: 100, effectiveFrom: "2026-01-01T00:00:00Z", effectiveTo: null, status: "ACTIVE" },
 				})
 				expect(missing._unsafeUnwrapErr()).toBeInstanceOf(NotFoundError)
-
-				const inactive = await createService.execute(makeCtx(new AbortController().signal), {
-					serviceName: "Inactive Cat",
-					serviceCategoryId: inactiveCustomCategoryId,
-					serviceDurationMinutes: 15,
-					initialPrice: { unitPrice: 100, effectiveFrom: "2026-01-01T00:00:00Z", effectiveTo: null, status: "ACTIVE" },
-				})
-				expect(inactive._unsafeUnwrapErr()).toBeInstanceOf(DomainValidationError)
-				expect(inactive._unsafeUnwrapErr().message).toBe("Service category must be active.")
 			})
 		})
 
@@ -410,7 +399,7 @@ describe("PgServiceCatalogs repositories (integration)", () => {
 				})
 				const b = await createService.execute(makeCtx(new AbortController().signal), {
 					serviceName: "A Service",
-					serviceCategoryId: activeCustomCategoryId,
+					serviceCategoryId: customCategoryId,
 					serviceDurationMinutes: 30,
 					status: "DRAFT",
 					initialPrice: { unitPrice: 100, effectiveFrom: "2026-01-01T00:00:00Z", effectiveTo: null, status: "DRAFT" },
@@ -441,12 +430,12 @@ describe("PgServiceCatalogs repositories (integration)", () => {
 				expect(missing._unsafeUnwrapErr()).toBeInstanceOf(NotFoundError)
 			})
 
-			test("preserves updated_at on no-op update, advances updated_at on real edit, and permits saving on retained inactive category", async () => {
+			test("preserves updated_at on no-op update and advances updated_at on real edit", async () => {
 				const inserted = await pg.db
 					.insertInto("service_catalogs")
 					.values({
 						service_name: "Legacy Service",
-						service_category_id: String(inactiveCustomCategoryId),
+						service_category_id: String(secondCustomCategoryId),
 						description: "Keep me",
 						service_duration_minutes: 30,
 						pre_buffer_minutes: 0,
@@ -465,7 +454,7 @@ describe("PgServiceCatalogs repositories (integration)", () => {
 				const noopRes = await updateService.execute(makeCtx(new AbortController().signal), {
 					id: id,
 					serviceName: "Legacy Service",
-					serviceCategoryId: inactiveCustomCategoryId,
+					serviceCategoryId: secondCustomCategoryId,
 					description: "Keep me",
 					serviceDurationMinutes: 30,
 					preBufferMinutes: 0,
@@ -483,7 +472,7 @@ describe("PgServiceCatalogs repositories (integration)", () => {
 				const editRes = await updateService.execute(makeCtx(new AbortController().signal), {
 					id: id,
 					serviceName: "Legacy Service Renamed",
-					serviceCategoryId: inactiveCustomCategoryId,
+					serviceCategoryId: secondCustomCategoryId,
 					description: "Updated",
 					serviceDurationMinutes: 45,
 					preBufferMinutes: 5,
@@ -501,7 +490,7 @@ describe("PgServiceCatalogs repositories (integration)", () => {
 				const reactivateRes = await updateService.execute(makeCtx(new AbortController().signal), {
 					id: id,
 					serviceName: "Legacy Service Renamed",
-					serviceCategoryId: activeCustomCategoryId,
+					serviceCategoryId: customCategoryId,
 					description: "Updated",
 					serviceDurationMinutes: 45,
 					preBufferMinutes: 5,
@@ -512,12 +501,12 @@ describe("PgServiceCatalogs repositories (integration)", () => {
 					status: "ACTIVE",
 				})
 				expect(reactivateRes.isOk()).toBe(true)
-				expect((await getService.execute(makeCtx(new AbortController().signal), { id: id }))._unsafeUnwrap().serviceCategoryId).toBe(activeCustomCategoryId)
+				expect((await getService.execute(makeCtx(new AbortController().signal), { id: id }))._unsafeUnwrap().serviceCategoryId).toBe(customCategoryId)
 			})
 		})
 
 		describe("Unhappy cases", () => {
-			test("rejects moving catalog to inactive category and duplicate name on update", async () => {
+			test("rejects duplicate name on update", async () => {
 				const first = (
 					await createService.execute(makeCtx(new AbortController().signal), {
 						serviceName: "Alpha",
@@ -534,21 +523,7 @@ describe("PgServiceCatalogs repositories (integration)", () => {
 						initialPrice: { unitPrice: 100, effectiveFrom: "2026-01-01T00:00:00Z", effectiveTo: null, status: "ACTIVE" },
 					})
 				)._unsafeUnwrap()
-
-				const moveInactive = await updateService.execute(makeCtx(new AbortController().signal), {
-					id: first.id,
-					serviceName: "Alpha",
-					serviceCategoryId: inactiveCustomCategoryId,
-					description: null,
-					serviceDurationMinutes: 30,
-					preBufferMinutes: 0,
-					postBufferMinutes: 0,
-					requiresAppointment: false,
-					requiresVeterinarian: false,
-					isTaxable: false,
-					status: "ACTIVE",
-				})
-				expect(moveInactive._unsafeUnwrapErr()).toBeInstanceOf(DomainValidationError)
+				expect(first.id).toBeGreaterThan(0)
 
 				const dupUpdate = await updateService.execute(makeCtx(new AbortController().signal), {
 					id: second.id,

@@ -4,7 +4,7 @@ import { UnexpectedError } from "src/core/errors"
 import { MAX_SERVICE_CATEGORY_DISPLAY_ORDER, type ServiceCategoryDbSnapshot, type ServiceCategoryRecord } from "src/module/clinic-settings/domain/service-category.domain"
 import { parseSafePositiveInt8 } from "src/shared/db/pg-int8"
 
-export const SERVICE_CATEGORY_SNAPSHOT_COLUMNS = ["id", "code", "name", "description", "parent_category_id", "is_custom", "is_active", "display_order"] as const
+export const SERVICE_CATEGORY_SNAPSHOT_COLUMNS = ["id", "code", "name", "description", "parent_category_id", "is_custom", "display_order"] as const
 
 export const SERVICE_CATEGORY_COLUMNS = [...SERVICE_CATEGORY_SNAPSHOT_COLUMNS, "created_at", "updated_at"] as const
 
@@ -15,7 +15,6 @@ export type ServiceCategorySnapshotRow = {
 	readonly description: string | null
 	readonly parent_category_id: string | null
 	readonly is_custom: boolean
-	readonly is_active: boolean
 	readonly display_order: number
 }
 
@@ -50,7 +49,6 @@ export function toServiceCategorySnapshot(row: ServiceCategorySnapshotRow): Resu
 		description: row.description,
 		parentCategoryId: parentCategoryId,
 		isCustom: row.is_custom,
-		isActive: row.is_active,
 		displayOrder: row.display_order,
 	})
 }

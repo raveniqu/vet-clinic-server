@@ -57,7 +57,7 @@ type PgErrorLike = {
 	readonly constraint?: unknown
 }
 
-function readConstraintName(record: PgErrorLike): string | null {
+export function readConstraintName(record: PgErrorLike): string | null {
 	const raw = record.constraint_name ?? record.constraint
 	if (typeof raw === "string" && raw.length > 0) {
 		return raw

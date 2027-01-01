@@ -1,12 +1,13 @@
 import { describe, expect, test } from "bun:test"
 import { err, ok } from "neverthrow"
 
-import { ConflictError, DomainValidationError, NotFoundError, RequestAbortedError } from "src/core/errors"
+import { ConflictError, NotFoundError, RequestAbortedError } from "src/core/errors"
 import type { RequestContext } from "src/core/request-context"
 import type { UnitOfWork } from "src/core/unit-of-work"
 import type { ServiceCatalogColumnChanges, ServiceCatalogDbSnapshot } from "src/module/clinic-settings/domain/service-catalog.domain"
 import type { ServiceCatalogUnitOfWorkRepos } from "src/module/clinic-settings/domain/service-catalog.repo"
 import type { ServiceCategoryDbSnapshot } from "src/module/clinic-settings/domain/service-category.domain"
+import type { ServiceCategoryRepository } from "src/module/clinic-settings/domain/service-category.repo"
 import { UpdateServiceCatalogService } from "src/module/clinic-settings/use-case/command/update-service-catalog/update-service-catalog.service"
 
 const existingCatalog: ServiceCatalogDbSnapshot = {
@@ -23,26 +24,14 @@ const existingCatalog: ServiceCatalogDbSnapshot = {
 	status: "ACTIVE",
 }
 
-const activeCategory: ServiceCategoryDbSnapshot = {
+const targetCategory: ServiceCategoryDbSnapshot = {
 	id: 2,
 	code: "HEALTH_CHECK",
 	name: "Health Check",
 	description: null,
 	parentCategoryId: null,
 	isCustom: false,
-	isActive: true,
 	displayOrder: 20,
-}
-
-const inactiveCategory: ServiceCategoryDbSnapshot = {
-	id: 13,
-	code: null,
-	name: "Retired Other",
-	description: null,
-	parentCategoryId: 1,
-	isCustom: true,
-	isActive: false,
-	displayOrder: 15,
 }
 
 function makeCtx(signal: AbortSignal): RequestContext {
@@ -55,6 +44,45 @@ function makeUow(repos: ServiceCatalogUnitOfWorkRepos, calls: { txCount: number 
 			calls.txCount += 1
 			return fn(repos)
 		},
+	}
+}
+
+function makeUnusedCategoryRepo(overrides?: Partial<ServiceCategoryRepository>): ServiceCategoryRepository {
+	return {
+		async findById() {
+			throw new Error("unused")
+		},
+		async findByIds() {
+			throw new Error("unused")
+		},
+		async findByIdForUpdate() {
+			throw new Error("unused")
+		},
+		async findByIdsForUpdate() {
+			throw new Error("unused")
+		},
+		async findScopeForReorderForUpdate() {
+			throw new Error("unused")
+		},
+		async findMaxDisplayOrderByParent() {
+			throw new Error("unused")
+		},
+		async hasLinkedServiceCatalogs() {
+			throw new Error("unused")
+		},
+		async create() {
+			throw new Error("unused")
+		},
+		async applyUpdate() {
+			throw new Error("unused")
+		},
+		async applyDisplayOrders() {
+			throw new Error("unused")
+		},
+		async deleteById() {
+			throw new Error("unused")
+		},
+		...overrides,
 	}
 }
 
@@ -75,40 +103,19 @@ const sameAsExisting = {
 describe("UpdateServiceCatalogService", () => {
 	describe("execute", () => {
 		describe("Happy cases", () => {
-			test("skips DB write on total no-op without checking category activity", async () => {
+			test("skips DB write on total no-op without locking category", async () => {
 				const calls = { txCount: 0, categoryLookup: false, applyCalled: false }
 				const repos: ServiceCatalogUnitOfWorkRepos = {
-					serviceCategories: {
+					serviceCategories: makeUnusedCategoryRepo({
 						async findById() {
 							calls.categoryLookup = true
 							return ok(null)
-						},
-						async findByIds() {
-							throw new Error("unused")
 						},
 						async findByIdForUpdate() {
 							calls.categoryLookup = true
 							return ok(null)
 						},
-						async findByIdsForUpdate() {
-							throw new Error("unused")
-						},
-						async findScopeForReorderForUpdate() {
-							throw new Error("unused")
-						},
-						async findMaxDisplayOrderByParent() {
-							throw new Error("unused")
-						},
-						async create() {
-							throw new Error("unused")
-						},
-						async applyUpdate() {
-							throw new Error("unused")
-						},
-						async applyDisplayOrders() {
-							throw new Error("unused")
-						},
-					},
+					}),
 					serviceCatalogs: {
 						async findByIdForUpdate() {
 							return ok(existingCatalog)
@@ -135,40 +142,19 @@ describe("UpdateServiceCatalogService", () => {
 				expect(calls.applyCalled).toBe(false)
 			})
 
-			test("allows editing fields while keeping already-assigned inactive category", async () => {
+			test("allows editing fields without re-reading unchanged category", async () => {
 				const calls = { txCount: 0, categoryLookup: false, capturedChanges: null as ServiceCatalogColumnChanges | null }
 				const repos: ServiceCatalogUnitOfWorkRepos = {
-					serviceCategories: {
+					serviceCategories: makeUnusedCategoryRepo({
 						async findById() {
 							calls.categoryLookup = true
-							return ok(inactiveCategory)
-						},
-						async findByIds() {
-							throw new Error("unused")
+							return ok(null)
 						},
 						async findByIdForUpdate() {
 							calls.categoryLookup = true
-							return ok(inactiveCategory)
+							return ok(null)
 						},
-						async findByIdsForUpdate() {
-							throw new Error("unused")
-						},
-						async findScopeForReorderForUpdate() {
-							throw new Error("unused")
-						},
-						async findMaxDisplayOrderByParent() {
-							throw new Error("unused")
-						},
-						async create() {
-							throw new Error("unused")
-						},
-						async applyUpdate() {
-							throw new Error("unused")
-						},
-						async applyDisplayOrders() {
-							throw new Error("unused")
-						},
-					},
+					}),
 					serviceCatalogs: {
 						async findByIdForUpdate() {
 							return ok(existingCatalog)
@@ -199,38 +185,14 @@ describe("UpdateServiceCatalogService", () => {
 				expect(calls.capturedChanges).toEqual({ serviceName: "Renamed Exam", status: "DISCONTINUED" })
 			})
 
-			test("validates new active category when service_category_id changes", async () => {
+			test("locks new category when service_category_id changes", async () => {
 				const calls = { txCount: 0, capturedChanges: null as ServiceCatalogColumnChanges | null }
 				const repos: ServiceCatalogUnitOfWorkRepos = {
-					serviceCategories: {
-						async findById() {
-							throw new Error("unused")
-						},
-						async findByIds() {
-							throw new Error("unused")
-						},
+					serviceCategories: makeUnusedCategoryRepo({
 						async findByIdForUpdate() {
-							return ok(activeCategory)
+							return ok(targetCategory)
 						},
-						async findByIdsForUpdate() {
-							throw new Error("unused")
-						},
-						async findScopeForReorderForUpdate() {
-							throw new Error("unused")
-						},
-						async findMaxDisplayOrderByParent() {
-							throw new Error("unused")
-						},
-						async create() {
-							throw new Error("unused")
-						},
-						async applyUpdate() {
-							throw new Error("unused")
-						},
-						async applyDisplayOrders() {
-							throw new Error("unused")
-						},
-					},
+					}),
 					serviceCatalogs: {
 						async findByIdForUpdate() {
 							return ok(existingCatalog)
@@ -253,10 +215,10 @@ describe("UpdateServiceCatalogService", () => {
 				const service = new UpdateServiceCatalogService(makeUow(repos, calls))
 				const result = await service.execute(makeCtx(new AbortController().signal), {
 					...sameAsExisting,
-					serviceCategoryId: activeCategory.id,
+					serviceCategoryId: targetCategory.id,
 				})
 				expect(result.isOk()).toBe(true)
-				expect(calls.capturedChanges).toEqual({ serviceCategoryId: activeCategory.id })
+				expect(calls.capturedChanges).toEqual({ serviceCategoryId: targetCategory.id })
 			})
 		})
 
@@ -264,35 +226,7 @@ describe("UpdateServiceCatalogService", () => {
 			test("returns NotFoundError when catalog does not exist", async () => {
 				const calls = { txCount: 0 }
 				const repos: ServiceCatalogUnitOfWorkRepos = {
-					serviceCategories: {
-						async findById() {
-							throw new Error("unused")
-						},
-						async findByIds() {
-							throw new Error("unused")
-						},
-						async findByIdForUpdate() {
-							throw new Error("unused")
-						},
-						async findByIdsForUpdate() {
-							throw new Error("unused")
-						},
-						async findScopeForReorderForUpdate() {
-							throw new Error("unused")
-						},
-						async findMaxDisplayOrderByParent() {
-							throw new Error("unused")
-						},
-						async create() {
-							throw new Error("unused")
-						},
-						async applyUpdate() {
-							throw new Error("unused")
-						},
-						async applyDisplayOrders() {
-							throw new Error("unused")
-						},
-					},
+					serviceCategories: makeUnusedCategoryRepo(),
 					serviceCatalogs: {
 						async findByIdForUpdate() {
 							return ok(null)
@@ -317,38 +251,14 @@ describe("UpdateServiceCatalogService", () => {
 				expect(result._unsafeUnwrapErr().message).toBe("Service catalog not found.")
 			})
 
-			test("returns NotFoundError when moving to a missing category and DomainValidationError when moving to an inactive category", async () => {
+			test("returns NotFoundError when moving to a missing category", async () => {
 				const calls = { txCount: 0 }
-				const makeRepos = (category: ServiceCategoryDbSnapshot | null): ServiceCatalogUnitOfWorkRepos => ({
-					serviceCategories: {
-						async findById() {
-							throw new Error("unused")
-						},
-						async findByIds() {
-							throw new Error("unused")
-						},
+				const repos: ServiceCatalogUnitOfWorkRepos = {
+					serviceCategories: makeUnusedCategoryRepo({
 						async findByIdForUpdate() {
-							return ok(category)
+							return ok(null)
 						},
-						async findByIdsForUpdate() {
-							throw new Error("unused")
-						},
-						async findScopeForReorderForUpdate() {
-							throw new Error("unused")
-						},
-						async findMaxDisplayOrderByParent() {
-							throw new Error("unused")
-						},
-						async create() {
-							throw new Error("unused")
-						},
-						async applyUpdate() {
-							throw new Error("unused")
-						},
-						async applyDisplayOrders() {
-							throw new Error("unused")
-						},
-					},
+					}),
 					serviceCatalogs: {
 						async findByIdForUpdate() {
 							return ok(existingCatalog)
@@ -365,55 +275,20 @@ describe("UpdateServiceCatalogService", () => {
 							throw new Error("unused")
 						},
 					},
-				})
+				}
 
-				const missingRes = await new UpdateServiceCatalogService(makeUow(makeRepos(null), calls)).execute(makeCtx(new AbortController().signal), {
+				const missingRes = await new UpdateServiceCatalogService(makeUow(repos, calls)).execute(makeCtx(new AbortController().signal), {
 					...sameAsExisting,
 					serviceCategoryId: 999,
 				})
 				expect(missingRes._unsafeUnwrapErr()).toBeInstanceOf(NotFoundError)
 				expect(missingRes._unsafeUnwrapErr().message).toBe("Service category not found.")
-
-				const inactiveRes = await new UpdateServiceCatalogService(makeUow(makeRepos(inactiveCategory), calls)).execute(makeCtx(new AbortController().signal), {
-					...sameAsExisting,
-					serviceCategoryId: inactiveCategory.id,
-				})
-				expect(inactiveRes._unsafeUnwrapErr()).toBeInstanceOf(DomainValidationError)
-				expect(inactiveRes._unsafeUnwrapErr().message).toBe("Service category must be active.")
 			})
 
 			test("propagates ConflictError from applyUpdate", async () => {
 				const calls = { txCount: 0 }
 				const repos: ServiceCatalogUnitOfWorkRepos = {
-					serviceCategories: {
-						async findById() {
-							throw new Error("unused")
-						},
-						async findByIds() {
-							throw new Error("unused")
-						},
-						async findByIdForUpdate() {
-							throw new Error("unused")
-						},
-						async findByIdsForUpdate() {
-							throw new Error("unused")
-						},
-						async findScopeForReorderForUpdate() {
-							throw new Error("unused")
-						},
-						async findMaxDisplayOrderByParent() {
-							throw new Error("unused")
-						},
-						async create() {
-							throw new Error("unused")
-						},
-						async applyUpdate() {
-							throw new Error("unused")
-						},
-						async applyDisplayOrders() {
-							throw new Error("unused")
-						},
-					},
+					serviceCategories: makeUnusedCategoryRepo(),
 					serviceCatalogs: {
 						async findByIdForUpdate() {
 							return ok(existingCatalog)

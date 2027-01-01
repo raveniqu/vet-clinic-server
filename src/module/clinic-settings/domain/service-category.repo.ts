@@ -22,9 +22,11 @@ export interface ServiceCategoryRepository {
 	findByIdsForUpdate(ctx: RequestContext, ids: readonly number[]): Promise<Result<readonly ServiceCategoryDbSnapshot[], RequestAbortedError | UnexpectedError>>
 	findScopeForReorderForUpdate(ctx: RequestContext, parentCategoryId: number | null): Promise<Result<ServiceCategoryReorderScope, RequestAbortedError | UnexpectedError>>
 	findMaxDisplayOrderByParent(ctx: RequestContext, parentCategoryId: number): Promise<Result<number | null, RequestAbortedError | UnexpectedError>>
+	hasLinkedServiceCatalogs(ctx: RequestContext, categoryId: number): Promise<Result<boolean, RequestAbortedError | UnexpectedError>>
 	create(ctx: RequestContext, data: NormalizedNewServiceCategoryData): Promise<Result<ServiceCategoryRecord, ConflictError | RequestAbortedError | UnexpectedError>>
 	applyUpdate(ctx: RequestContext, id: number, changes: ServiceCategoryColumnChanges): Promise<Result<void, ConflictError | RequestAbortedError | UnexpectedError>>
 	applyDisplayOrders(ctx: RequestContext, updates: readonly ServiceCategoryDisplayOrderUpdate[]): Promise<Result<void, RequestAbortedError | UnexpectedError>>
+	deleteById(ctx: RequestContext, id: number): Promise<Result<void, ConflictError | RequestAbortedError | UnexpectedError>>
 }
 
 export type ServiceCategoryUnitOfWorkRepos = {

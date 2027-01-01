@@ -363,7 +363,7 @@ describe("service-catalogs routes", () => {
 
 	describe("POST /api/v1/clinic-settings/service-catalogs", () => {
 		describe("Happy cases", () => {
-			test("returns 201 with Location header and flat catalog plus initial_price object", async () => {
+			test("returns 201 with Location header and ID-only { id, initial_price_id } payload", async () => {
 				let captured: CreateServiceCatalogRequest | null = null
 				const app = makeTestApp({
 					createService: {
@@ -377,12 +377,10 @@ describe("service-catalogs routes", () => {
 				const res = await app.handle(makePostRequest(validCreateBody))
 				expect(res.status).toBe(201)
 				expect(res.headers.get("location")).toBe("/api/v1/clinic-settings/service-catalogs/1")
-				const body = (await res.json()) as { id: number; category_code: string | null; initial_price: { unit_price: number; status: string } }
-				expect(body.id).toBe(1)
-				expect(body.category_code).toBe("CONSULTATION")
-				expect(typeof body.initial_price.unit_price).toBe("number")
-				expect(body.initial_price.unit_price).toBe(450.5)
-				expect(body.initial_price.status).toBe("ACTIVE")
+				expect(await res.json()).toEqual({
+					id: 1,
+					initial_price_id: 101,
+				})
 				expect(captured).not.toBeNull()
 			})
 		})

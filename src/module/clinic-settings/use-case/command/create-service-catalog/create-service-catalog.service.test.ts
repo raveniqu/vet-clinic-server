@@ -8,26 +8,14 @@ import type { ServiceCatalogUnitOfWorkRepos } from "src/module/clinic-settings/d
 import type { ServiceCategoryDbSnapshot } from "src/module/clinic-settings/domain/service-category.domain"
 import { CreateServiceCatalogService } from "src/module/clinic-settings/use-case/command/create-service-catalog/create-service-catalog.service"
 
-const activeCategory: ServiceCategoryDbSnapshot = {
+const existingCategory: ServiceCategoryDbSnapshot = {
 	id: 1,
 	code: "CONSULTATION",
 	name: "Consultation",
 	description: null,
 	parentCategoryId: null,
 	isCustom: false,
-	isActive: true,
 	displayOrder: 10,
-}
-
-const inactiveCustomCategory: ServiceCategoryDbSnapshot = {
-	id: 12,
-	code: null,
-	name: "Retired",
-	description: null,
-	parentCategoryId: 1,
-	isCustom: true,
-	isActive: false,
-	displayOrder: 15,
 }
 
 function makeCtx(signal: AbortSignal): RequestContext {
@@ -69,7 +57,7 @@ describe("CreateServiceCatalogService", () => {
 							throw new Error("unused")
 						},
 						async findByIdForUpdate() {
-							return ok(activeCategory)
+							return ok(existingCategory)
 						},
 						async findByIdsForUpdate() {
 							throw new Error("unused")
@@ -80,6 +68,9 @@ describe("CreateServiceCatalogService", () => {
 						async findMaxDisplayOrderByParent() {
 							throw new Error("unused")
 						},
+						async hasLinkedServiceCatalogs() {
+							throw new Error("unused")
+						},
 						async create() {
 							throw new Error("unused")
 						},
@@ -87,6 +78,9 @@ describe("CreateServiceCatalogService", () => {
 							throw new Error("unused")
 						},
 						async applyDisplayOrders() {
+							throw new Error("unused")
+						},
+						async deleteById() {
 							throw new Error("unused")
 						},
 					},
@@ -170,6 +164,9 @@ describe("CreateServiceCatalogService", () => {
 						async findMaxDisplayOrderByParent() {
 							throw new Error("unused")
 						},
+						async hasLinkedServiceCatalogs() {
+							throw new Error("unused")
+						},
 						async create() {
 							throw new Error("unused")
 						},
@@ -177,6 +174,9 @@ describe("CreateServiceCatalogService", () => {
 							throw new Error("unused")
 						},
 						async applyDisplayOrders() {
+							throw new Error("unused")
+						},
+						async deleteById() {
 							throw new Error("unused")
 						},
 					},
@@ -204,62 +204,6 @@ describe("CreateServiceCatalogService", () => {
 				expect(result._unsafeUnwrapErr().message).toBe("Service category not found.")
 			})
 
-			test("returns DomainValidationError when category is inactive", async () => {
-				const calls = { txCount: 0 }
-				const repos: ServiceCatalogUnitOfWorkRepos = {
-					serviceCategories: {
-						async findById() {
-							throw new Error("unused")
-						},
-						async findByIds() {
-							throw new Error("unused")
-						},
-						async findByIdForUpdate() {
-							return ok(inactiveCustomCategory)
-						},
-						async findByIdsForUpdate() {
-							throw new Error("unused")
-						},
-						async findScopeForReorderForUpdate() {
-							throw new Error("unused")
-						},
-						async findMaxDisplayOrderByParent() {
-							throw new Error("unused")
-						},
-						async create() {
-							throw new Error("unused")
-						},
-						async applyUpdate() {
-							throw new Error("unused")
-						},
-						async applyDisplayOrders() {
-							throw new Error("unused")
-						},
-					},
-					serviceCatalogs: {
-						async findByIdForUpdate() {
-							throw new Error("unused")
-						},
-						async create() {
-							throw new Error("must not be called")
-						},
-						async applyUpdate() {
-							throw new Error("unused")
-						},
-					},
-					servicePrices: {
-						async create() {
-							throw new Error("must not be called")
-						},
-					},
-				}
-
-				const service = new CreateServiceCatalogService(makeUow(repos, calls))
-				const result = await service.execute(makeCtx(new AbortController().signal), { ...baseRequest, serviceCategoryId: 12 })
-				expect(result._unsafeUnwrapErr()).toBeInstanceOf(DomainValidationError)
-				expect(result._unsafeUnwrapErr().message).toBe("Service category must be active.")
-			})
-
 			test("propagates ConflictError from catalog insert without creating initial price", async () => {
 				const calls = { txCount: 0, priceCreated: false }
 				const repos: ServiceCatalogUnitOfWorkRepos = {
@@ -271,7 +215,7 @@ describe("CreateServiceCatalogService", () => {
 							throw new Error("unused")
 						},
 						async findByIdForUpdate() {
-							return ok(activeCategory)
+							return ok(existingCategory)
 						},
 						async findByIdsForUpdate() {
 							throw new Error("unused")
@@ -282,6 +226,9 @@ describe("CreateServiceCatalogService", () => {
 						async findMaxDisplayOrderByParent() {
 							throw new Error("unused")
 						},
+						async hasLinkedServiceCatalogs() {
+							throw new Error("unused")
+						},
 						async create() {
 							throw new Error("unused")
 						},
@@ -289,6 +236,9 @@ describe("CreateServiceCatalogService", () => {
 							throw new Error("unused")
 						},
 						async applyDisplayOrders() {
+							throw new Error("unused")
+						},
+						async deleteById() {
 							throw new Error("unused")
 						},
 					},
@@ -341,7 +291,7 @@ describe("CreateServiceCatalogService", () => {
 							throw new Error("unused")
 						},
 						async findByIdForUpdate() {
-							return ok(activeCategory)
+							return ok(existingCategory)
 						},
 						async findByIdsForUpdate() {
 							throw new Error("unused")
@@ -352,6 +302,9 @@ describe("CreateServiceCatalogService", () => {
 						async findMaxDisplayOrderByParent() {
 							throw new Error("unused")
 						},
+						async hasLinkedServiceCatalogs() {
+							throw new Error("unused")
+						},
 						async create() {
 							throw new Error("unused")
 						},
@@ -359,6 +312,9 @@ describe("CreateServiceCatalogService", () => {
 							throw new Error("unused")
 						},
 						async applyDisplayOrders() {
+							throw new Error("unused")
+						},
+						async deleteById() {
 							throw new Error("unused")
 						},
 					},

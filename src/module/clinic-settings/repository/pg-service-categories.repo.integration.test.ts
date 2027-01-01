@@ -5,10 +5,15 @@ import postgres from "postgres"
 
 import { ConflictError, DomainValidationError, NotFoundError, RequestAbortedError, UnexpectedError } from "src/core/errors"
 import type { RequestContext } from "src/core/request-context"
+import type { ServiceCatalogUnitOfWorkRepos } from "src/module/clinic-settings/domain/service-catalog.repo"
 import type { ServiceCategoryUnitOfWorkRepos } from "src/module/clinic-settings/domain/service-category.repo"
+import { PgServiceCatalogsRepository } from "src/module/clinic-settings/repository/pg-service-catalogs.repo"
 import { PgServiceCategoriesReadRepository } from "src/module/clinic-settings/repository/pg-service-categories-read.repo"
 import { PgServiceCategoriesRepository } from "src/module/clinic-settings/repository/pg-service-categories.repo"
+import { PgServicePricesRepository } from "src/module/clinic-settings/repository/pg-service-prices.repo"
+import { CreateServiceCatalogService } from "src/module/clinic-settings/use-case/command/create-service-catalog/create-service-catalog.service"
 import { CreateServiceCategoryService } from "src/module/clinic-settings/use-case/command/create-service-category/create-service-category.service"
+import { DeleteServiceCategoryService } from "src/module/clinic-settings/use-case/command/delete-service-category/delete-service-category.service"
 import { ReorderServiceCategoriesService } from "src/module/clinic-settings/use-case/command/reorder-service-categories/reorder-service-categories.service"
 import { UpdateServiceCategoryService } from "src/module/clinic-settings/use-case/command/update-service-category/update-service-category.service"
 import { ListServiceCategoriesService } from "src/module/clinic-settings/use-case/query/list-service-categories/list-service-categories.service"
@@ -57,6 +62,7 @@ describe("PgServiceCategories repositories (integration)", () => {
 	let createService: CreateServiceCategoryService
 	let updateService: UpdateServiceCategoryService
 	let reorderService: ReorderServiceCategoriesService
+	let deleteService: DeleteServiceCategoryService
 
 	beforeAll(async () => {
 		pg = await startTestPostgres()
@@ -67,6 +73,7 @@ describe("PgServiceCategories repositories (integration)", () => {
 		createService = new CreateServiceCategoryService(uow)
 		updateService = new UpdateServiceCategoryService(uow)
 		reorderService = new ReorderServiceCategoriesService(uow)
+		deleteService = new DeleteServiceCategoryService(uow)
 	})
 
 	afterAll(async () => {
@@ -84,7 +91,7 @@ describe("PgServiceCategories repositories (integration)", () => {
 	describe("DDL constraints & seed", () => {
 		describe("Happy cases", () => {
 			test("seed.sql is idempotent with 11 standard roots (display_order 10..110) and preserves clinic edits on re-run", async () => {
-				const first = await listService.execute(makeCtx(new AbortController().signal), { isActive: null })
+				const first = await listService.execute(makeCtx(new AbortController().signal))
 				expect(first.isOk()).toBe(true)
 				if (first.isErr()) {
 					return
@@ -96,8 +103,8 @@ describe("PgServiceCategories repositories (integration)", () => {
 				for (const row of first.value) {
 					expect(typeof row.id).toBe("number")
 					expect(row.isCustom).toBe(false)
-					expect(row.isActive).toBe(true)
 					expect(row.parentCategoryId).toBeNull()
+					expect(row.subcategories).toEqual([])
 				}
 
 				const consultation = first.value[0]
@@ -108,7 +115,7 @@ describe("PgServiceCategories repositories (integration)", () => {
 				await sql`UPDATE service_categories SET name = 'ชื่อคลินิกกำหนดเอง', display_order = 15 WHERE id = ${String(consultation.id)}`.execute(pg.db)
 				await runSeedFile(pg.connectionUri)
 
-				const after = await listService.execute(makeCtx(new AbortController().signal), { isActive: null })
+				const after = await listService.execute(makeCtx(new AbortController().signal))
 				expect(after.isOk()).toBe(true)
 				if (after.isErr()) {
 					return
@@ -136,7 +143,6 @@ describe("PgServiceCategories repositories (integration)", () => {
 							description: null,
 							parent_category_id: null,
 							is_custom: false,
-							is_active: true,
 							display_order: 5,
 						})
 						.execute()
@@ -170,7 +176,6 @@ describe("PgServiceCategories repositories (integration)", () => {
 						description: null,
 						parentCategoryId: 1,
 						isCustom: true,
-						isActive: true,
 						displayOrder: 0,
 					})
 					return errFromCode
@@ -182,7 +187,7 @@ describe("PgServiceCategories repositories (integration)", () => {
 			})
 
 			test("uq_service_categories_name_lower rejects case-insensitive duplicate name", async () => {
-				const seeded = await listService.execute(makeCtx(new AbortController().signal), { isActive: null })
+				const seeded = await listService.execute(makeCtx(new AbortController().signal))
 				if (seeded.isErr() || seeded.value[0] === undefined) {
 					throw new Error("Expected seeded row")
 				}
@@ -206,7 +211,7 @@ describe("PgServiceCategories repositories (integration)", () => {
 			})
 
 			test("chk_service_categories_no_self_parent rejects parent_category_id = id", async () => {
-				const seeded = await listService.execute(makeCtx(new AbortController().signal), { isActive: null })
+				const seeded = await listService.execute(makeCtx(new AbortController().signal))
 				if (seeded.isErr() || seeded.value[0] === undefined) {
 					throw new Error("Expected seeded row")
 				}
@@ -230,7 +235,7 @@ describe("PgServiceCategories repositories (integration)", () => {
 			})
 
 			test("chk_service_categories_display_order rejects negative display_order", async () => {
-				const seeded = await listService.execute(makeCtx(new AbortController().signal), { isActive: null })
+				const seeded = await listService.execute(makeCtx(new AbortController().signal))
 				if (seeded.isErr() || seeded.value[0] === undefined) {
 					throw new Error("Expected seeded row")
 				}
@@ -245,7 +250,6 @@ describe("PgServiceCategories repositories (integration)", () => {
 							description: null,
 							parent_category_id: String(seeded.value[0].id),
 							is_custom: true,
-							is_active: true,
 							display_order: -1,
 						})
 						.execute()
@@ -258,7 +262,7 @@ describe("PgServiceCategories repositories (integration)", () => {
 			})
 
 			test("chk_service_categories_standard_vs_custom rejects invalid standard and custom combinations", async () => {
-				const seeded = await listService.execute(makeCtx(new AbortController().signal), { isActive: null })
+				const seeded = await listService.execute(makeCtx(new AbortController().signal))
 				if (seeded.isErr() || seeded.value[0] === undefined) {
 					throw new Error("Expected seeded row")
 				}
@@ -266,13 +270,13 @@ describe("PgServiceCategories repositories (integration)", () => {
 
 				const invalidRows = [
 					// custom missing parent
-					{ code: null, name: "Bad1", description: null, parent_category_id: null, is_custom: true, is_active: true, display_order: 0 },
+					{ code: null, name: "Bad1", description: null, parent_category_id: null, is_custom: true, display_order: 0 },
 					// custom with code
-					{ code: "CUSTOM_CODE", name: "Bad2", description: null, parent_category_id: rootId, is_custom: true, is_active: true, display_order: 0 },
-					// standard inactive
-					{ code: "BAD_CODE", name: "Bad3", description: null, parent_category_id: null, is_custom: false, is_active: false, display_order: 0 },
+					{ code: "CUSTOM_CODE", name: "Bad2", description: null, parent_category_id: rootId, is_custom: true, display_order: 0 },
+					// standard with unknown code
+					{ code: "BAD_CODE", name: "Bad3", description: null, parent_category_id: null, is_custom: false, display_order: 0 },
 					// standard with parent
-					{ code: "CONSULTATION", name: "Bad4", description: null, parent_category_id: rootId, is_custom: false, is_active: true, display_order: 0 },
+					{ code: "CONSULTATION", name: "Bad4", description: null, parent_category_id: rootId, is_custom: false, display_order: 0 },
 				]
 
 				for (const row of invalidRows) {
@@ -288,7 +292,7 @@ describe("PgServiceCategories repositories (integration)", () => {
 			})
 
 			test("ON DELETE RESTRICT prevents deleting a root with custom child or category referenced by service_catalogs", async () => {
-				const seeded = await listService.execute(makeCtx(new AbortController().signal), { isActive: null })
+				const seeded = await listService.execute(makeCtx(new AbortController().signal))
 				if (seeded.isErr() || seeded.value[0] === undefined) {
 					throw new Error("Expected seeded row")
 				}
@@ -339,8 +343,8 @@ describe("PgServiceCategories repositories (integration)", () => {
 
 	describe("Service Categories CQRS round-trip", () => {
 		describe("Happy cases", () => {
-			test("auto-appends on create & reparent, reorders roots and subcategories, preserves updated_at on unchanged/no-op, handles 404/422, and handles concurrent create+reorder", async () => {
-				const seeded = await listService.execute(makeCtx(new AbortController().signal), { isActive: null })
+			test("returns nested 2-level tree, auto-appends on create & reparent, reorders roots and subcategories, preserves updated_at on no-op, and handles concurrent create+reorder", async () => {
+				const seeded = await listService.execute(makeCtx(new AbortController().signal))
 				if (seeded.isErr() || seeded.value[0] === undefined || seeded.value[1] === undefined) {
 					throw new Error("Expected seeded rows")
 				}
@@ -355,7 +359,6 @@ describe("PgServiceCategories repositories (integration)", () => {
 					name: "คลินิกโรคผิวหนัง",
 					description: "  ตรวจผิวหนัง  ",
 					parentCategoryId: root1.id,
-					isActive: true,
 				})
 				expect(childA.isOk()).toBe(true)
 				if (childA.isErr()) {
@@ -370,7 +373,6 @@ describe("PgServiceCategories repositories (integration)", () => {
 					name: "คลินิกยกเลิก",
 					description: "   ",
 					parentCategoryId: root1.id,
-					isActive: false,
 				})
 				expect(childB.isOk()).toBe(true)
 				if (childB.isErr()) {
@@ -379,11 +381,13 @@ describe("PgServiceCategories repositories (integration)", () => {
 				expect(childB.value.description).toBeNull()
 				expect(childB.value.displayOrder).toBe(20)
 
-				const onlyInactive = await listService.execute(makeCtx(new AbortController().signal), { isActive: false })
-				expect(onlyInactive.isOk() && onlyInactive.value.map((r) => r.id)).toEqual([childB.value.id])
-
-				const onlyActive = await listService.execute(makeCtx(new AbortController().signal), { isActive: true })
-				expect(onlyActive.isOk() && onlyActive.value.length).toBe(12)
+				const tree = await listService.execute(makeCtx(new AbortController().signal))
+				expect(tree.isOk()).toBe(true)
+				if (tree.isOk()) {
+					expect(tree.value).toHaveLength(11)
+					expect(tree.value.find((r) => r.id === root1.id)?.subcategories.map((c) => c.id)).toEqual([childA.value.id, childB.value.id])
+					expect(tree.value.find((r) => r.id === root2.id)?.subcategories).toEqual([])
+				}
 
 				// No-op update preserves updated_at and displayOrder
 				await sql`UPDATE service_categories SET updated_at = '2025-01-01T00:00:00.000Z' WHERE id = ${String(childA.value.id)}`.execute(pg.db)
@@ -392,11 +396,10 @@ describe("PgServiceCategories repositories (integration)", () => {
 					name: "  คลินิกโรคผิวหนัง  ",
 					description: "ตรวจผิวหนัง",
 					parentCategoryId: root1.id,
-					isActive: true,
 				})
 				expect(noopRes.isOk()).toBe(true)
-				const afterNoop = await listService.execute(makeCtx(new AbortController().signal), { isActive: true })
-				const noopUpdatedAt = afterNoop.isOk() ? afterNoop.value.find((r) => r.id === childA.value.id)?.updatedAt : undefined
+				const afterNoop = await listService.execute(makeCtx(new AbortController().signal))
+				const noopUpdatedAt = afterNoop.isOk() ? afterNoop.value.find((r) => r.id === root1.id)?.subcategories.find((c) => c.id === childA.value.id)?.updatedAt : undefined
 				expect(noopUpdatedAt).toBe("2025-01-01T00:00:00.000Z")
 
 				// Reorder subcategories: [B, A] -> B=10, A=20
@@ -415,13 +418,15 @@ describe("PgServiceCategories repositories (integration)", () => {
 				})
 				expect(rootReorder.isOk()).toBe(true)
 
-				const afterRootReorder = await listService.execute(makeCtx(new AbortController().signal), { isActive: null })
+				const afterRootReorder = await listService.execute(makeCtx(new AbortController().signal))
 				if (afterRootReorder.isErr()) {
 					throw afterRootReorder.error
 				}
+				expect(afterRootReorder.value.map((r) => r.id)).toEqual(swappedRootIds)
 				const r1After = afterRootReorder.value.find((r) => r.id === root1.id)
 				const r2After = afterRootReorder.value.find((r) => r.id === root2.id)
 				const r3After = afterRootReorder.value.find((r) => r.id === roots[2]?.id)
+				expect(r1After?.subcategories.map((c) => c.id)).toEqual([childB.value.id, childA.value.id])
 				expect(r2After?.displayOrder).toBe(10)
 				expect(r1After?.displayOrder).toBe(20)
 				expect(r2After?.updatedAt).not.toBe("2025-01-02T00:00:00.000Z")
@@ -435,9 +440,9 @@ describe("PgServiceCategories repositories (integration)", () => {
 					sortedIds: swappedRootIds,
 				})
 				expect(noopReorder.isOk()).toBe(true)
-				const afterNoopReorder = await listService.execute(makeCtx(new AbortController().signal), { isActive: null })
+				const afterNoopReorder = await listService.execute(makeCtx(new AbortController().signal))
 				if (afterNoopReorder.isOk()) {
-					for (const r of afterNoopReorder.value.filter((x) => x.parentCategoryId === null)) {
+					for (const r of afterNoopReorder.value) {
 						expect(r.updatedAt).toBe("2025-01-03T00:00:00.000Z")
 					}
 				}
@@ -448,11 +453,10 @@ describe("PgServiceCategories repositories (integration)", () => {
 					name: "คลินิกผิวหนังและขน",
 					description: null,
 					parentCategoryId: root2.id,
-					isActive: false,
 				})
 				expect(reparentRes.isOk()).toBe(true)
-				const afterReparent = await listService.execute(makeCtx(new AbortController().signal), { isActive: false })
-				const moved = afterReparent.isOk() ? afterReparent.value.find((r) => r.id === childA.value.id) : undefined
+				const afterReparent = await listService.execute(makeCtx(new AbortController().signal))
+				const moved = afterReparent.isOk() ? afterReparent.value.find((r) => r.id === root2.id)?.subcategories.find((c) => c.id === childA.value.id) : undefined
 				expect(moved?.parentCategoryId).toBe(root2.id)
 				expect(moved?.displayOrder).toBe(10)
 
@@ -485,9 +489,9 @@ describe("PgServiceCategories repositories (integration)", () => {
 				])
 				expect(concurrentCreate.isOk()).toBe(true)
 				if (concurrentCreate.isOk()) {
-					const root1After = await listService.execute(makeCtx(new AbortController().signal), { isActive: null })
+					const root1After = await listService.execute(makeCtx(new AbortController().signal))
 					if (root1After.isOk()) {
-						const orders = root1After.value.filter((r) => r.parentCategoryId === root1.id).map((r) => r.displayOrder)
+						const orders = (root1After.value.find((r) => r.id === root1.id)?.subcategories ?? []).map((r) => r.displayOrder)
 						expect(new Set(orders).size).toBe(2)
 					}
 					if (concurrentReorder.isErr()) {
@@ -495,11 +499,172 @@ describe("PgServiceCategories repositories (integration)", () => {
 					}
 				}
 			})
+
+			test("deletes unreferenced custom subcategory and preserves sibling display_order gaps", async () => {
+				const seeded = await listService.execute(makeCtx(new AbortController().signal))
+				if (seeded.isErr() || seeded.value[0] === undefined) {
+					throw new Error("Expected seeded rows")
+				}
+				const rootId = seeded.value[0].id
+
+				const c1 = (await createService.execute(makeCtx(new AbortController().signal), { name: "Sub 1", parentCategoryId: rootId }))._unsafeUnwrap()
+				const c2 = (await createService.execute(makeCtx(new AbortController().signal), { name: "Sub 2", parentCategoryId: rootId }))._unsafeUnwrap()
+				const c3 = (await createService.execute(makeCtx(new AbortController().signal), { name: "Sub 3", parentCategoryId: rootId }))._unsafeUnwrap()
+
+				const delRes = await deleteService.execute(makeCtx(new AbortController().signal), { id: c2.id })
+				expect(delRes.isOk()).toBe(true)
+
+				const after = (await listService.execute(makeCtx(new AbortController().signal)))._unsafeUnwrap()
+				const subs = after.find((r) => r.id === rootId)?.subcategories ?? []
+				expect(subs.map((s) => ({ id: s.id, displayOrder: s.displayOrder }))).toEqual([
+					{ id: c1.id, displayOrder: 10 },
+					{ id: c3.id, displayOrder: 30 },
+				])
+
+				// Equal display_order tie-breaks by id ASC at subcategory level
+				await sql`UPDATE service_categories SET display_order = 10 WHERE id IN (${String(c1.id)}, ${String(c3.id)})`.execute(pg.db)
+				const tied = (await listService.execute(makeCtx(new AbortController().signal)))._unsafeUnwrap()
+				expect(tied.find((r) => r.id === rootId)?.subcategories.map((s) => s.id)).toEqual([c1.id, c3.id].sort((a, b) => a - b))
+			})
+
+			test("serializes concurrent DELETE with POST /service-catalogs and PATCH /reorder without deadlocks", async () => {
+				const seeded = (await listService.execute(makeCtx(new AbortController().signal)))._unsafeUnwrap()
+				const root = seeded[0]
+				if (root === undefined) {
+					throw new Error("Expected seeded root")
+				}
+
+				const subForCatalogRace = (await createService.execute(makeCtx(new AbortController().signal), { name: "Race Catalog", parentCategoryId: root.id }))._unsafeUnwrap()
+				const catalogUow = new KyselyUnitOfWork<ServiceCatalogUnitOfWorkRepos>(pg.db, (tx) => ({
+					serviceCategories: new PgServiceCategoriesRepository(tx),
+					serviceCatalogs: new PgServiceCatalogsRepository(tx),
+					servicePrices: new PgServicePricesRepository(tx),
+				}))
+				const createCatalogService = new CreateServiceCatalogService(catalogUow)
+
+				const [delCatalogRes, createCatalogRes] = await Promise.all([
+					deleteService.execute(makeCtx(new AbortController().signal), { id: subForCatalogRace.id }),
+					createCatalogService.execute(makeCtx(new AbortController().signal), {
+						serviceName: "Race Service",
+						serviceCategoryId: subForCatalogRace.id,
+						serviceDurationMinutes: 30,
+						initialPrice: { unitPrice: 100, effectiveFrom: "2026-01-01T00:00:00Z", effectiveTo: null, status: "ACTIVE" },
+					}),
+				])
+
+				if (delCatalogRes.isOk()) {
+					expect(createCatalogRes._unsafeUnwrapErr()).toBeInstanceOf(NotFoundError)
+				} else {
+					expect(delCatalogRes.error).toBeInstanceOf(ConflictError)
+					expect(createCatalogRes.isOk()).toBe(true)
+				}
+
+				const subA = (await createService.execute(makeCtx(new AbortController().signal), { name: "Race Reorder A", parentCategoryId: root.id }))._unsafeUnwrap()
+				const subB = (await createService.execute(makeCtx(new AbortController().signal), { name: "Race Reorder B", parentCategoryId: root.id }))._unsafeUnwrap()
+				const [delReorderRes, reorderRes] = await Promise.all([
+					deleteService.execute(makeCtx(new AbortController().signal), { id: subA.id }),
+					reorderService.execute(makeCtx(new AbortController().signal), { parentCategoryId: root.id, sortedIds: [subB.id, subA.id] }),
+				])
+
+				expect(delReorderRes.isOk()).toBe(true)
+				if (reorderRes.isErr()) {
+					expect(reorderRes.error).toBeInstanceOf(NotFoundError)
+				}
+			})
 		})
 
 		describe("Unhappy cases", () => {
+			test("delete rejects standard root (422), missing id (404), linked catalog of any status (409), and maps direct PG FK violation (23001/23503) to 409", async () => {
+				const seeded = (await listService.execute(makeCtx(new AbortController().signal)))._unsafeUnwrap()
+				const root = seeded[0]
+				if (root === undefined) {
+					throw new Error("Expected seeded root")
+				}
+
+				expect((await deleteService.execute(makeCtx(new AbortController().signal), { id: root.id }))._unsafeUnwrapErr()).toBeInstanceOf(DomainValidationError)
+				expect((await deleteService.execute(makeCtx(new AbortController().signal), { id: 999999 }))._unsafeUnwrapErr()).toBeInstanceOf(NotFoundError)
+
+				let lastLinkedSubId = 0
+				for (const status of ["DRAFT", "ACTIVE", "SUSPENDED", "DISCONTINUED"] as const) {
+					const sub = (
+						await createService.execute(makeCtx(new AbortController().signal), {
+							name: `Sub-${status}`,
+							parentCategoryId: root.id,
+						})
+					)._unsafeUnwrap()
+					lastLinkedSubId = sub.id
+
+					await pg.db
+						.insertInto("service_catalogs")
+						.values({
+							service_name: `Svc-${status}`,
+							service_category_id: String(sub.id),
+							description: null,
+							service_duration_minutes: 30,
+							pre_buffer_minutes: 0,
+							post_buffer_minutes: 0,
+							requires_appointment: false,
+							requires_veterinarian: false,
+							is_taxable: false,
+							status: status,
+						})
+						.execute()
+
+					const delErr = (await deleteService.execute(makeCtx(new AbortController().signal), { id: sub.id }))._unsafeUnwrapErr()
+					expect(delErr).toBeInstanceOf(ConflictError)
+					expect(delErr.message).toBe("Service category cannot be deleted because it is used by one or more service catalogs.")
+				}
+
+				// Exercise direct deleteById against real PG ON DELETE RESTRICT error (23001) on both FKs
+				const uow = new KyselyUnitOfWork<ServiceCategoryUnitOfWorkRepos>(pg.db, (tx) => ({
+					serviceCategories: new PgServiceCategoriesRepository(tx),
+				}))
+				const parentFkErr = (await uow.run((repos) => repos.serviceCategories.deleteById(makeCtx(new AbortController().signal), root.id)))._unsafeUnwrapErr()
+				expect(parentFkErr).toBeInstanceOf(ConflictError)
+				expect((parentFkErr as ConflictError).constraint).toBe("service_categories_parent_category_id_fkey")
+				expect(parentFkErr.message).toBe("Service category cannot be deleted because it has child subcategories.")
+
+				const catalogFkErr = (await uow.run((repos) => repos.serviceCategories.deleteById(makeCtx(new AbortController().signal), lastLinkedSubId)))._unsafeUnwrapErr()
+				expect(catalogFkErr).toBeInstanceOf(ConflictError)
+				expect((catalogFkErr as ConflictError).constraint).toBe("service_catalogs_service_category_id_fkey")
+				expect(catalogFkErr.message).toBe("Service category cannot be deleted because it is used by one or more service catalogs.")
+
+				// Verify simulated 23503 on allowlisted constraint maps to ConflictError and unknown constraint maps to UnexpectedError
+				const allowlisted23503 = await new PgServiceCategoriesRepository({
+					deleteFrom() {
+						return {
+							where() {
+								return {
+									execute() {
+										return Promise.reject({ code: "23503", constraint_name: "service_catalogs_service_category_id_fkey" })
+									},
+								}
+							},
+						}
+					},
+				} as unknown as Transaction<DB>).deleteById(makeCtx(new AbortController().signal), 1)
+				const allowlistedErr = allowlisted23503._unsafeUnwrapErr()
+				expect(allowlistedErr).toBeInstanceOf(ConflictError)
+				expect((allowlistedErr as ConflictError).constraint).toBe("service_catalogs_service_category_id_fkey")
+
+				const unknown23503 = await new PgServiceCategoriesRepository({
+					deleteFrom() {
+						return {
+							where() {
+								return {
+									execute() {
+										return Promise.reject({ code: "23503", constraint_name: "some_other_fkey" })
+									},
+								}
+							},
+						}
+					},
+				} as unknown as Transaction<DB>).deleteById(makeCtx(new AbortController().signal), 1)
+				expect(unknown23503._unsafeUnwrapErr()).toBeInstanceOf(UnexpectedError)
+			})
+
 			test("rejects reorder missing parent (404), custom parent (422), missing id (404), wrong-parent id (422), and incomplete set (422)", async () => {
-				const seeded = await listService.execute(makeCtx(new AbortController().signal), { isActive: null })
+				const seeded = await listService.execute(makeCtx(new AbortController().signal))
 				if (seeded.isErr() || seeded.value[0] === undefined || seeded.value[1] === undefined) {
 					throw new Error("Expected seeded rows")
 				}
@@ -539,8 +704,8 @@ describe("PgServiceCategories repositories (integration)", () => {
 				)
 			})
 
-			test("enforces missing parent (404), custom parent (422), and root lock (422)", async () => {
-				const seeded = await listService.execute(makeCtx(new AbortController().signal), { isActive: null })
+			test("enforces missing parent (404) and custom parent (422)", async () => {
+				const seeded = await listService.execute(makeCtx(new AbortController().signal))
 				if (seeded.isErr() || seeded.value[0] === undefined) {
 					throw new Error("Expected seeded row")
 				}
@@ -565,15 +730,6 @@ describe("PgServiceCategories repositories (integration)", () => {
 					parentCategoryId: child.value.id,
 				})
 				expect(grandChild.isErr() && grandChild.error).toBeInstanceOf(DomainValidationError)
-
-				const deactivateRoot = await updateService.execute(makeCtx(new AbortController().signal), {
-					id: root.id,
-					name: root.name,
-					description: root.description,
-					parentCategoryId: null,
-					isActive: false,
-				})
-				expect(deactivateRoot.isErr() && deactivateRoot.error).toBeInstanceOf(DomainValidationError)
 			})
 		})
 
@@ -590,6 +746,10 @@ describe("PgServiceCategories repositories (integration)", () => {
 						throw new Error("must not touch DB")
 					},
 					updateTable() {
+						dbTouches++
+						throw new Error("must not touch DB")
+					},
+					deleteFrom() {
 						dbTouches++
 						throw new Error("must not touch DB")
 					},
@@ -618,12 +778,14 @@ describe("PgServiceCategories repositories (integration)", () => {
 				const maxRes = await repo.findMaxDisplayOrderByParent(ctx, 1)
 				expect(maxRes.isErr() && maxRes.error).toBeInstanceOf(RequestAbortedError)
 
+				const linkedRes = await repo.hasLinkedServiceCatalogs(ctx, 1)
+				expect(linkedRes.isErr() && linkedRes.error).toBeInstanceOf(RequestAbortedError)
+
 				const createRes = await repo.create(ctx, {
 					name: "X",
 					description: null,
 					parentCategoryId: 1,
 					isCustom: true,
-					isActive: true,
 					displayOrder: 10,
 				})
 				expect(createRes.isErr() && createRes.error).toBeInstanceOf(RequestAbortedError)
@@ -633,6 +795,9 @@ describe("PgServiceCategories repositories (integration)", () => {
 
 				const reorderRes = await repo.applyDisplayOrders(ctx, [{ id: 1, displayOrder: 10 }])
 				expect(reorderRes.isErr() && reorderRes.error).toBeInstanceOf(RequestAbortedError)
+
+				const deleteRes = await repo.deleteById(ctx, 1)
+				expect(deleteRes.isErr() && deleteRes.error).toBeInstanceOf(RequestAbortedError)
 
 				expect(dbTouches).toBe(0)
 			})

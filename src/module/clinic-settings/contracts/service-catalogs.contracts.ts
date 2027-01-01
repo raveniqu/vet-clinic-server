@@ -112,8 +112,8 @@ export const ServiceCatalogItemResponseSchema = t.Object(
 
 export const CreateServiceCatalogResponseSchema = t.Object(
 	{
-		...ServiceCatalogItemResponseSchema.properties,
-		initial_price: ServicePriceItemResponseSchema,
+		id: t.Integer({ minimum: 1 }),
+		initial_price_id: t.Integer({ minimum: 1 }),
 	},
 	{ additionalProperties: false }
 )
